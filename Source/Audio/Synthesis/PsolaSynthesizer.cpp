@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <condition_variable>
+#include <cstdlib>
 #include <deque>
 #include <mutex>
 #include <thread>
@@ -170,6 +171,17 @@ void applyLocalGainMatch(std::vector<float> &output,
   constexpr double kMaxGainOctaveUp = 12.0;
   constexpr int kSmoothingRadius = 2;
 
+  static const bool heard = std::getenv("PN_KW") != nullptr;
+  std::vector<float> outHeard, sourceHeard;
+  if (heard) {
+    auto weigh = [](std::vector<float> y) {
+      const double c[2][5] = {{1.5308412300503478, -2.6509799951547297, 1.1690790799215869, -1.6636551132560204, 0.7125954280732254},
+                              {0.9995600645425144, -1.999120129085029, 0.9995600645425144, -1.989169673629796, 0.9891990357870394}};
+      for (auto &k : c) { double x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (auto &v : y) { const double in = v, o = k[0] * in + k[1] * x1 + k[2] * x2 - k[3] * y1 - k[4] * y2; x2 = x1; x1 = in; y2 = y1; y1 = o; v = static_cast<float>(o); } }
+      return y;
+    };
+    outHeard = weigh(output); sourceHeard = weigh(request.source);
+  }
   std::vector<double> gain(static_cast<size_t>(numOutputFrames), 1.0);
   for (int frame = 0; frame < numOutputFrames; ++frame) {
     const int outputCentre = frame * hopSize + hopSize / 2;
@@ -178,8 +190,8 @@ void applyLocalGainMatch(std::vector<float> &output,
                                      static_cast<double>(hopSize))) -
         request.sourceStartSample + hopSize / 2;
 
-    const double outputRms = windowRms(output, outputCentre, halfWidth);
-    const double sourceRms = windowRms(request.source, sourceCentre, halfWidth);
+    const double outputRms = windowRms(heard ? outHeard : output, outputCentre, halfWidth);
+    const double sourceRms = windowRms(heard ? sourceHeard : request.source, sourceCentre, halfWidth);
 
     const double up = std::clamp(
         (static_cast<double>(request.pitchRatio[static_cast<size_t>(frame)]) - 1.5) / 0.5,
@@ -358,6 +370,7 @@ void matchTreble(std::vector<float> &output,
       output[static_cast<size_t>(i)] = result[static_cast<size_t>(i)] / weight[static_cast<size_t>(i)];
 }
 
+double knob(const char *n, double d) { const char *t = std::getenv(n); return t ? std::atof(t) : d; }
 } // namespace
 
 void PsolaSynthesizer::matchLevel(std::vector<float> &output,
@@ -488,6 +501,8 @@ PsolaSynthesizer::detectPitchMarks(const Request &request) {
     // prediction. This self-corrects a slightly wrong F0 and, unlike raw peak
     // picking, does not jump an octave when a harmonic is louder than the
     // fundamental.
+    static const double radiusShare = knob("PN_SR", 0.25);
+    static const int templatePulses = static_cast<int>(knob("PN_TEMPLATE", 0));
     int current = seed;
     while (true) {
       const double period = periodAt(request, current);
@@ -495,7 +510,7 @@ PsolaSynthesizer::detectPitchMarks(const Request &request) {
       if (predicted >= runEnd)
         break;
 
-      const int searchRadius = std::max(2, static_cast<int>(period * 0.25));
+      const int searchRadius = std::max(2, static_cast<int>(period * radiusShare));
       const int half = std::max(4, static_cast<int>(period * 0.5));
 
       int bestCandidate = predicted;
@@ -503,7 +518,12 @@ PsolaSynthesizer::detectPitchMarks(const Request &request) {
       const int first = std::max(current + 2, predicted - searchRadius);
       const int last = std::min(runEnd - 1, predicted + searchRadius);
       for (int candidate = first; candidate <= last; ++candidate) {
-        const double score = normalisedCorrelation(x, current, candidate, half);
+        double score = normalisedCorrelation(x, current, candidate, half);
+        for (int back = 1; back < templatePulses; ++back) {
+          const size_t n = marks.size();
+          if (n < static_cast<size_t>(back) + 1 || marks[n - 1 - back] < seed) break;
+          score += normalisedCorrelation(x, marks[n - 1 - back], candidate, half) / (1.0 + back);
+        }
         if (score > bestScore) {
           bestScore = score;
           bestCandidate = candidate;
@@ -568,7 +588,7 @@ PsolaSynthesizer::render(const Request &request,
   std::vector<float> envelope(static_cast<size_t>(paddedLength), 0.0f);
 
   const int unvoicedGrainHalf = std::max(
-      8, static_cast<int>(kUnvoicedGrainSeconds * request.sampleRate));
+      8, static_cast<int>(knob("PN_UG", kUnvoicedGrainSeconds) * request.sampleRate));
 
   auto sourcePositionAt = [&](double outputSample) {
     const double outputFrame = outputSample / static_cast<double>(hopSize);
