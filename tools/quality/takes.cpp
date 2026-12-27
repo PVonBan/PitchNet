@@ -88,7 +88,7 @@ Buffer sing(const Singer& s, double ratio, double gain)
     std::vector<double> y((size_t)n, 0.0);
     const double steps[] = { 0, 2, 4, 5, 4, 0, -1, 0 };
     juce::Random random(7);
-    double phase = 0, last = 0, jitter = 0, noiseLp = 0;
+    double phase = 0, saw = 0, jitter = 0, noiseLp = 0;
     for (int i = 0; i < n; ++i)
     {
         const double t = i / (double)kRate, inNote = std::fmod(t, 0.75);
@@ -96,13 +96,13 @@ Buffer sing(const Singer& s, double ratio, double gain)
         const double f = s.f0 * ratio * std::pow(2.0, (steps[note] + 0.35 * std::sin(2 * kPi * 5.3 * t) * std::min(1.0, inNote / 0.3) + 0.03 * jitter) / 12.0);
         phase += f / kRate;
         if (phase >= 1.0) { phase -= 1.0; jitter = 2.0 * random.nextDouble() - 1.0; }
-        const double flow = phase < 0.4 ? 0.5 * (1.0 - std::cos(kPi * phase / 0.4)) : phase < 0.6 ? std::cos(0.5 * kPi * (phase - 0.4) / 0.2) : 0.0;
+        // a source whose spectrum does not move with the pitch (a softened sawtooth), so the ideal is the same voice, not another one
+        saw += 0.35 * (2.0 * phase - 1.0 - saw);
+        const double flow = phase;
         const double env = std::clamp(std::min(inNote / 0.03, (0.70 - inNote) / 0.04), 0.0, 1.0);
         const double white = 2.0 * random.nextDouble() - 1.0;
         noiseLp += 0.5 * (white - noiseLp);
-        // the pulse per second carries the same flow whatever the pitch; the breath follows the open phase
-        y[(size_t)i] = env * ((flow - last) * 30.0 + s.breath * noiseLp * (0.3 + 0.7 * flow));
-        last = flow;
+        y[(size_t)i] = env * (saw * 3.0 + s.breath * noiseLp * (0.3 + 0.7 * flow));
     }
     const double vowels[3][4] = { { 700, 1220, 2600, 3300 }, { 530, 1840, 2480, 3400 }, { 400, 800, 2600, 3300 } };
     const double bw[] = { 80, 90, 120, 130 };
