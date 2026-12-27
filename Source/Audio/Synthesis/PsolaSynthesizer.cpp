@@ -225,13 +225,14 @@ double knob(const char *name, double fallback) {
 /// Gives each harmonic of the shifted voice the level the original's spectral
 /// envelope has at its new frequency.
 void matchHarmonics(std::vector<float> &output,
-                    const PsolaSynthesizer::Request &request, int numOutSamples) {
+                    const PsolaSynthesizer::Request &request, int numOutSamples, int kOrder) {
   static const double strength = knob("PN_HARM", 0.0);
+  static const double shortFrom = knob("PN_HARM_SHORT", 1.0e9);
   static const double topHz = knob("PN_HARM_TOP", 5000.0);
   static const double limit = knob("PN_HARM_MAX", 12.0);
   if (strength <= 0.0 || request.sampleRate <= 0 || request.sourceF0.empty())
     return;
-  constexpr int kOrder = 12, kSize = 1 << kOrder, kStep = kSize / 8;
+  const int kSize = 1 << kOrder, kStep = kSize / 8;
   juce::dsp::FFT fft(kOrder);
   std::vector<float> window(kSize);
   for (int i = 0; i < kSize; ++i)
@@ -259,7 +260,8 @@ void matchHarmonics(std::vector<float> &output,
     const float ratio = dspSynthesis::samplePitchRatio(request.pitchRatio, frame, request.numOutputFrames);
     const double f0 = f0AtFrame(request.sourceF0, at), f1 = f0 * ratio;
     const bool active = std::abs(ratio - 1.0f) > 1.0e-4f && source >= 0 && source < sourceSize &&
-                        voicedAtFrame(request.sourceVoiced, at) && f0 > 40.0 && f1 > 30.0 && f0 < 2000.0;
+                        voicedAtFrame(request.sourceVoiced, at) && f0 > 40.0 && f1 > 30.0 && f0 < 2000.0 &&
+                        (std::min(f0, f1) >= shortFrom) == (kOrder == 11);
     std::fill(out.begin(), out.end(), 0.0f);
     for (int i = 0; i < kSize; ++i) {
       const int k = f * kStep + i - kSize / 2;
@@ -463,7 +465,7 @@ void PsolaSynthesizer::matchLevel(std::vector<float> &output,
     return;
   const int samples = std::min(static_cast<int>(output.size()), frames * request.hopSize);
   applyLocalGainMatch(output, request, samples);
-  if (knob("PN_HARM", 0.0) > 0.0) { matchHarmonics(output, request, samples); applyLocalGainMatch(output, request, samples); }
+  if (knob("PN_HARM", 0.0) > 0.0) { matchHarmonics(output, request, samples, 12); matchHarmonics(output, request, samples, 11); applyLocalGainMatch(output, request, samples); }
   // The neural vocoder keeps the balance on downward shifts by itself.
   matchTreble(output, request, samples, true);
 }
@@ -1011,7 +1013,7 @@ PsolaSynthesizer::render(const Request &request,
   // At a ratio of 1.0 every gain here computes to exactly 1.0, so the
   // bit-exact reconstruction survives.
   applyLocalGainMatch(output, request, numOutSamples);
-  if (knob("PN_HARM", 0.0) > 0.0) { matchHarmonics(output, request, numOutSamples); applyLocalGainMatch(output, request, numOutSamples); }
+  if (knob("PN_HARM", 0.0) > 0.0) { matchHarmonics(output, request, numOutSamples, 12); matchHarmonics(output, request, numOutSamples, 11); applyLocalGainMatch(output, request, numOutSamples); }
   matchTreble(output, request, numOutSamples, false);
 
   return output;
