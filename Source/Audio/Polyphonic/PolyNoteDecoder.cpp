@@ -314,7 +314,7 @@ void joinDoubled(const Context& ctx, std::vector<Candidate>& notes)
         n.end = b;
     };
     std::stable_sort(notes.begin(), notes.end(), [](const Candidate& x, const Candidate& y) { return x.start < y.start; });
-    std::vector<uint8_t> gone(notes.size(), 0);
+    std::vector<uint8_t> gone(notes.size(), 0), joined(notes.size(), 0);
     for (size_t i = 0; i < notes.size(); ++i)
         for (size_t j = i + 1; j < notes.size() && !gone[i]; ++j)
         {
@@ -336,9 +336,38 @@ void joinDoubled(const Context& ctx, std::vector<Candidate>& notes)
             if (close < 0.6 * overlap)
                 continue;
             if (overlap >= 0.6 * std::min(a.length(), b.length()))
-                gone[a.length() != b.length() ? (a.length() < b.length() ? i : j) : (sa < sb ? i : j)] = 1;
+            {
+                const bool first = a.length() != b.length() ? a.length() > b.length() : sa >= sb;
+                auto &keep = first ? a : b;
+                const auto &other = first ? b : a;
+                gone[first ? j : i] = 1;
+                joined[first ? i : j] = 1;
+                // each had only its own side of the gap between the keys: frame by frame, the pitch of the clearer one
+                for (int t = from; t <= to; ++t)
+                {
+                    const size_t k = static_cast<size_t>(t - keep.start), o = static_cast<size_t>(t - other.start);
+                    if (other.strength[o] > keep.strength[k])
+                    {
+                        keep.f0[k] = other.f0[o];
+                        keep.cents[k] = other.cents[o];
+                        keep.strength[k] = other.strength[o];
+                    }
+                }
+            }
             else if (b.end > a.end && b.start - a.start >= minLen)
                 trim(a, a.start, b.start - 1);          // the first hands over to the second
+        }
+    // and then its own partials, wherever the swing takes them
+    for (size_t i = 0; i < notes.size(); ++i)
+        if (joined[i] && !gone[i])
+        {
+            std::vector<Candidate> one{ std::move(notes[i]) };
+            for (size_t f = 0; f < one[0].f0.size(); ++f)
+                one[0].cents[f] = hzToField(one[0].f0[f], ctx.p);
+            refineCandidates(ctx, one);
+            for (size_t f = 0; f < one[0].f0.size(); ++f)
+                one[0].cents[f] = hzToField(one[0].f0[f], ctx.p);
+            notes[i] = std::move(one[0]);
         }
     size_t k = 0;
     for (size_t i = 0; i < notes.size(); ++i)

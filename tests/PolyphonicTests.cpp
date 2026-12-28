@@ -1327,6 +1327,36 @@ int main()
             CHECK(one.notes.size() == 1 && one.notes[0].active);
             CHECK(std::fabs(one.notes[0].medianMidi() - 64.5f) < 0.08f);
         }
+        // ... and when it swings from one key to the other (a tremolo arm), its curve follows all the way
+        {
+            const int n2 = static_cast<int>(2.4 * kRate);
+            std::vector<float> swing(static_cast<size_t>(n2), 0.0f);
+            double phase = 0.0;
+            auto pitch = [](double t) { return 64.5 + 0.45 * std::sin(2.0 * 3.14159265358979 * 1.5 * t); };
+            for (int i = 0; i < n2; ++i)
+            {
+                phase += 2.0 * 3.14159265358979 * midiToHz(static_cast<float>(pitch(i / static_cast<double>(kRate)))) / kRate;
+                for (int h = 1; h <= 8; ++h)
+                    swing[static_cast<size_t>(i)] += static_cast<float>(0.15 / h * std::sin(h * phase));
+            }
+            polyphonic::NoteEvidence both;
+            for (int t = 0; t < 206; ++t)
+            {
+                both.frameTimes.push_back(static_cast<float>(t * 256.0 / 22050.0));
+                for (int k = 0; k < 88; ++k)
+                {
+                    both.note.push_back(k == 43 || k == 44 ? 0.9f : 0.02f);
+                    both.onset.push_back(0.02f);
+                }
+            }
+            const auto one = polyphonic::analyze(swing.data(), n2, pm, &both);
+            CHECK(one.notes.size() == 1);
+            const auto& n = one.notes[0];
+            double worst = 0.0;
+            for (int t = std::max(8, n.startFrame); t < std::min(n.endFrame, 195); ++t)
+                worst = std::max(worst, std::fabs(69.0 + 12.0 * std::log2(n.f0At(t) / 440.0) - pitch(t * pm.hop / static_cast<double>(kRate))));
+            CHECK(worst < 0.2);
+        }
         // evidence without onsets: the guided search instead
         auto noOnsets = ev;
         noOnsets.onset.clear();
