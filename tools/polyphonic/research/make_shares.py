@@ -48,7 +48,7 @@ def one(job):
     L = LIB[lib, role]
     if len(L.cache) > 1500: L.cache.clear()
     n = int(total * FS)
-    kind = [*KINDS[1:], 'voices', 'voices', 'strum', 'octaves'][rng.integers(len(KINDS) + 3)]
+    kind = [*KINDS[1:], 'voices', 'voices', 'strum', 'strum', 'octaves', 'band'][rng.integers(len(KINDS) + 5)]
     notes = []
     if kind == 'voices':
         notes = voices(rng, total)
