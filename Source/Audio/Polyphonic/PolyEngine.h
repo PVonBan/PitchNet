@@ -53,6 +53,26 @@ namespace polyphonic
  */
 enum class DetectionMode { Harmonic, NeuralGuided, Learned };
 
+/**
+ * What the sound model knows about one note over a few seconds, for a refiner that judges the shares better: every
+ * value is per frame, harmonic and bin (kWidth bins around the partial's own), as [frame][harmonic][bin].
+ */
+struct SharePatch
+{
+    static constexpr int kWidth = 13;
+    int note = 0;                      // index into the active notes
+    int firstFrame = 0, frames = 0, harmonics = 0;
+    int startFrame = 0, endFrame = 0;  // the note's own (it is modelled a few frames beyond)
+    float midi = 0.0f;
+    std::vector<float> self, others;   // model magnitude of this note, and of all others there
+    std::vector<float> noise, mix;     // noise floor and recording; mix < 0: no bin here
+    std::vector<int> bin;              // [frame][harmonic]: the centre bin
+    std::vector<float> offset;         // [frame][harmonic]: the partial's true place from that bin
+    size_t cells() const { return static_cast<size_t>(frames) * harmonics * kWidth; }
+};
+/** Fills `share` (0..1, one per cell: this note's part of the bin); false leaves the model's own shares. */
+using ShareRefiner = std::function<bool(const SharePatch&, std::vector<float>& share)>;
+
 struct Params
 {
     // ---- framing (scaled with the sample rate by Params::forSampleRate) ----
@@ -123,6 +143,7 @@ struct Params
     float shareNoise = 0.1f;
     float unexplainedBelow = 0.1f;     // a bin modelled below this much of its level is not the notes'
     float nmfMaxHz = 12000.0f;
+    std::shared_ptr<const ShareRefiner> refiner;   // learned shares (ShareNet); none: the model's own
     int preFrames = 3;                 // masks start this many frames before a note begins
     int postFrames = 3;
 

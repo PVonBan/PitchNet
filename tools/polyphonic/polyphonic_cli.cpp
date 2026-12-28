@@ -1,9 +1,12 @@
 // polyphonic_cli - analyse a WAV file into notes and render per-note edits.
 //
 //   polyphonic_cli in.wav [options]
-//     --detector harmonic|guided        select the detector (guided requires neural evidence)
+//     --detector harmonic|guided|learned  select the detector (guided needs neural evidence, learned NoteNet's)
 //     --model basic_pitch_nmp.onnx       neural note evidence (build with ONNX Runtime)
 //     --evidence file.ev                 precomputed evidence (see --dump-evidence)
+//     --shares sharenet.onnx             learned shares for the sound model (ONNX Runtime)
+//     --dump-shares STEMS NOTES OUT       ShareNet training data: STEMS holds the notes' own recordings (raw float32, one after
+//                                        another, each as long as the input), NOTES their "midi onset offset" lines
 //     --candidates                       also list rejected candidates
 //     --json notes.json                  notes and f0 curves
 //     --edit INDEX:SEMITONES[:GAIN_DB[:mute]]   (repeatable) pitch / gain / mute a note
@@ -21,6 +24,8 @@
 // polyphonic_guided_cli defaults to guided; --detector overrides either executable's default.
 #include "../../Source/Audio/Polyphonic/PolyEngine.h"
 #include "../../Source/Audio/Polyphonic/BasicPitchEvidence.h"
+#include "../../Source/Audio/Polyphonic/PolyInternal.h"
+#include "../../Source/Audio/Polyphonic/ShareNet.h"
 #include "WavIO.h"
 #include <chrono>
 #include <charconv>
@@ -48,6 +53,62 @@ static bool readEvidence(const std::string& path, polyphonic::NoteEvidence& ev)
     return ok;
 }
 
+// Training data for ShareNet: each patch's network input, what the model's own shares are judged on, and the share of
+// each bin that is really the note's: Re(stem x conj(mix)) / |mix|^2, the best real weight there is.
+static std::shared_ptr<const polyphonic::ShareRefiner> shareDump(const std::vector<float>& mono, const polyphonic::Params& p,
+                                                                 const std::string& stemsPath, const std::string& notesPath, const std::string& outPath)
+{
+    struct Truth { double midi, on, off; std::vector<float> x; };
+    struct State { std::vector<float> mono; polyphonic::Params p; std::vector<Truth> truth; std::ofstream out; std::mutex lock; };
+    auto s = std::make_shared<State>();
+    s->mono = mono;
+    s->p = p;
+    std::ifstream notes(notesPath), stems(stemsPath, std::ios::binary);
+    for (Truth t; notes >> t.midi >> t.on >> t.off;)
+    {
+        t.x.resize(mono.size());
+        stems.read(reinterpret_cast<char*>(t.x.data()), static_cast<std::streamsize>(4 * mono.size()));
+        s->truth.push_back(std::move(t));
+    }
+    s->out.open(outPath, std::ios::binary);
+    return std::make_shared<const polyphonic::ShareRefiner>([s](const polyphonic::SharePatch& q, std::vector<float>&) {
+        constexpr int W = polyphonic::SharePatch::kWidth;
+        const double k = s->p.hop / s->p.sampleRate;
+        const Truth* best = nullptr;
+        double most = 0.0;
+        for (const auto& t : s->truth)
+        {
+            const double overlap = std::min(t.off, q.endFrame * k) - std::max(t.on, q.startFrame * k);
+            if (std::fabs(t.midi - q.midi) < 0.5 && overlap > most && std::fabs(t.on - q.startFrame * k) < 0.1) { most = overlap; best = &t; }
+        }
+        if (best == nullptr) return true;      // (an empty share leaves the model's own)
+        polyphonic::detail::StftFrames mix(s->mono.data(), static_cast<int>(s->mono.size()), s->p), stem(best->x.data(), static_cast<int>(best->x.size()), s->p);
+        std::vector<std::complex<float>> X(static_cast<size_t>(mix.numBins())), S(X.size());
+        std::vector<float> want(q.cells(), 0.0f);
+        for (int t = 0; t < q.frames; ++t)
+        {
+            mix.spectrum(q.firstFrame + t, X.data());
+            stem.spectrum(q.firstFrame + t, S.data());
+            for (int h = 0; h < q.harmonics; ++h)
+                for (int o = 0; o < W; ++o)
+                {
+                    const size_t g = static_cast<size_t>(t) * q.harmonics + h, i = g * W + o;
+                    if (q.mix[i] < 0.0f) continue;
+                    const size_t b = static_cast<size_t>(q.bin[g] + o - W / 2);
+                    want[i] = std::real(S[b] * std::conj(X[b])) / (std::norm(X[b]) + 1e-20f);
+                }
+        }
+        const auto x = polyphonic::ShareNet::features(q);
+        const int32_t head[] = {q.frames, q.harmonics};
+        const std::lock_guard<std::mutex> hold(s->lock);
+        s->out.write(reinterpret_cast<const char*>(head), sizeof head);
+        s->out.write(reinterpret_cast<const char*>(x.data()), static_cast<std::streamsize>(4 * x.size()));
+        s->out.write(reinterpret_cast<const char*>(q.mix.data()), static_cast<std::streamsize>(4 * q.mix.size()));
+        s->out.write(reinterpret_cast<const char*>(want.data()), static_cast<std::streamsize>(4 * want.size()));
+        return true;
+    });
+}
+
 int main(int argc, char** argv)
 {
     if (argc < 2) { std::fprintf(stderr, "usage: %s in.wav [options]\n", argv[0]); return 2; }
@@ -56,6 +117,7 @@ int main(int argc, char** argv)
     if (!wavio::read(argv[1], in, &err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 1; }
     std::map<int, polyphonic::NoteEdit> edits;
     std::string outPath, jsonPath, evPath, soloPath, soloDir, modelPath, dumpEvidence, dumpFeatures;
+    std::string sharesPath, stemsPath, stemNotes, sharesOut;
     int soloIndex = -1;
     bool printCandidates = false;
     bool takeBackground = false;
@@ -74,6 +136,8 @@ int main(int argc, char** argv)
         if (a == "--out") outPath = next();
         else if (a == "--json") jsonPath = next();
         else if (a == "--evidence") evPath = next();
+        else if (a == "--shares") sharesPath = next();
+        else if (a == "--dump-shares") { stemsPath = next(); stemNotes = next(); sharesOut = next(); }
         else if (a == "--model") modelPath = next();
         else if (a == "--detector")
         {
@@ -182,6 +246,13 @@ int main(int argc, char** argv)
     params.exportFeatures = !dumpFeatures.empty();
     if (!naturalDecay)
         params.naturalDecaySlopeDb = 0.0f;
+    if (!sharesPath.empty())
+    {
+        params.refiner = polyphonic::ShareNet::load(sharesPath, &err);
+        if (!params.refiner) { std::fprintf(stderr, "cannot load %s: %s\n", sharesPath.c_str(), err.c_str()); return 1; }
+    }
+    if (!sharesOut.empty())
+        params.refiner = shareDump(mono, params, stemsPath, stemNotes, sharesOut);
     const char* detectorName = detectionMode == polyphonic::DetectionMode::Learned ? "learned"
                              : detectionMode == polyphonic::DetectionMode::NeuralGuided ? "guided" : "harmonic";
     if (detectionMode == polyphonic::DetectionMode::NeuralGuided)
