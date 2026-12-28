@@ -150,7 +150,7 @@ struct Params
 
     // ---- rendering ----
     int wholeNotes = 3;                // this many notes together that all move alike are moved as one sound (0: never)
-    double wholeSplitHz = 250.0;       // below, its partials are read with the long window
+    double wholeSplitHz = 1000.0;      // below the quietest gap near here, partials are read with the long window: close voicings
     float stretchAttackSeconds = 0.08f; // a stretched note's first part keeps its speed
     float cutFadeSeconds = 0.15f;      // a shortened note fades out over this long before its new end
     // Lengthening a DECAYING note (piano, harp): its level falls faster than this after the attack

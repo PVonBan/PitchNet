@@ -13,6 +13,8 @@
 
 #include "PolyInternal.h"
 
+#include <limits>
+
 namespace polyphonic
 {
 namespace detail
@@ -93,14 +95,48 @@ float carrierGain(float off)
     return static_cast<float>(1.0 / std::max(0.5, g));
 }
 
-/** One window length, for source partials in [lowHz, highHz). Adds to `out` (which starts at `from`). */
-void moveBand(const std::vector<std::vector<float>>& x, int from, int to, const std::vector<int>& cuts, double ratio, double rate,
-              int N, double lowHz, double highHz, std::vector<std::vector<float>>& out, const std::atomic<bool>* cancel)
+/**
+ * Where the two windows share the spectrum of a piece: in the quietest place within a third of an octave or so of
+ * `about`, so that no partial is cut in two.
+ */
+double quietPlace(const std::vector<std::vector<float>>& x, int from, int to, double about, double rate, int N)
+{
+    const int K = N / 2 + 1, lo = std::max(1, static_cast<int>(about * 0.75 * N / rate)), hi = std::min(K - 2, static_cast<int>(about * 1.4 * N / rate) + 1);
+    std::vector<double> sum(static_cast<size_t>(K), 0.0);
+    std::vector<float> buffer(static_cast<size_t>(N));
+    std::vector<Complex> spec(static_cast<size_t>(K));
+    RealFFT fft(N);
+    const int step = std::max(N / 2, (to - from) / 16);
+    for (int a = from; a < to; a += step)
+        for (const auto& c : x)
+        {
+            for (int i = 0; i < N; ++i)
+                buffer[static_cast<size_t>(i)] = a + i < to ? c[static_cast<size_t>(a + i)] * static_cast<float>(std::pow(std::sin(kPi * i / N), 2.0)) : 0.0f;
+            fft.forward(buffer.data(), spec.data());
+            for (int k = 0; k < K; ++k)
+                sum[static_cast<size_t>(k)] += std::norm(spec[static_cast<size_t>(k)]);
+        }
+    int best = lo;
+    double least = std::numeric_limits<double>::max();
+    for (int k = lo; k <= hi; ++k)
+    {
+        const double here = sum[static_cast<size_t>(k - 1)] + sum[static_cast<size_t>(k)] + sum[static_cast<size_t>(k + 1)];
+        if (here < least)
+        {
+            least = here;
+            best = k;
+        }
+    }
+    return best * rate / N;
+}
+
+/** One window length, for source partials below (`high` false) or above each piece's split. Adds to `out` (which starts at `from`). */
+void moveBand(const std::vector<std::vector<float>>& x, int from, int to, const std::vector<int>& cuts, const std::vector<double>& splits,
+              bool high, double ratio, double rate, int N, std::vector<std::vector<float>>& out, const std::atomic<bool>* cancel)
 {
     const int H = N / 8, K = N / 2 + 1;
     const size_t numCh = x.size();
     const int fade = std::max(1, static_cast<int>(rate * 0.0015));
-    const int kLow = static_cast<int>(std::ceil(lowHz * N / rate)), kHigh = std::min(K, static_cast<int>(std::ceil(highHz * N / rate)));
     std::vector<float> window(static_cast<size_t>(N));
     for (int i = 0; i < N; ++i)
         window[static_cast<size_t>(i)] = static_cast<float>(std::pow(std::sin(kPi * i / N), 2.0));
@@ -120,6 +156,7 @@ void moveBand(const std::vector<std::vector<float>>& x, int from, int to, const 
         const int a = cuts[s], b = s + 1 < cuts.size() ? cuts[s + 1] : to, len = b - a;
         if (len <= 0)
             continue;
+        const int split = std::clamp(static_cast<int>(std::ceil(splits[s] * N / rate)), 0, K), kLow = high ? split : 0, kHigh = high ? K : split;
         const bool attack = s > 0;
         const int over = s + 1 < cuts.size() ? fade : 0;                 // it fades out under the next stroke's first moment
         const int total = len + over;
@@ -272,12 +309,18 @@ std::vector<std::vector<float>> shiftWhole(const std::vector<std::vector<float>>
         if (at - cuts.back() > p.sampleRate * 0.02)
             cuts.push_back(at);
     const double ratio = std::pow(2.0, semitones / 12.0);
+    std::vector<double> splits(cuts.size(), 0.0);
+    if (p.wholeSplitHz > 0.0)
+        parallelFor(static_cast<int>(cuts.size()), [&](int s) {
+            const size_t i = static_cast<size_t>(s);
+            splits[i] = quietPlace(channels, cuts[i], i + 1 < cuts.size() ? cuts[i + 1] : to, p.wholeSplitHz, p.sampleRate, p.fftSize);
+        });
     auto low = out;
     parallelFor(2, [&](int band) {
         if (band == 0)
-            moveBand(channels, from, to, cuts, ratio, p.sampleRate, p.fftSize, 0.0, p.wholeSplitHz, low, cancel);
+            moveBand(channels, from, to, cuts, splits, false, ratio, p.sampleRate, p.fftSize, low, cancel);
         else
-            moveBand(channels, from, to, cuts, ratio, p.sampleRate, p.fftSize / 2, p.wholeSplitHz, p.sampleRate, out, cancel);
+            moveBand(channels, from, to, cuts, splits, true, ratio, p.sampleRate, p.fftSize / 2, out, cancel);
     });
     for (size_t c = 0; c < out.size(); ++c)
         for (size_t i = 0; i < out[c].size(); ++i)

@@ -1378,6 +1378,105 @@ int main()
         std::printf("evidence with onsets: %d notes of a close chord, a second stroke, one candidate; learned shares optional\n", active);
     }
 
+    // ---- 21c. a strum whose notes all move alike is moved as one sound: in tune, nothing left at the old pitch,
+    //           nothing ahead of the stroke, the rest of the recording untouched; one note moved otherwise and the
+    //           stroke is notes again; changing the edit re-renders exactly ----
+    {
+        const int n = static_cast<int>(4.0 * kRate);
+        std::vector<float> x(static_cast<size_t>(n), 0.0f);
+        const int strum[] = { 52, 59, 63, 68 }, held[] = { 57, 64 };
+        for (const double at : { 0.5, 1.5 })
+            for (int k = 0; k < 4; ++k)
+                for (int i = static_cast<int>((at + 0.008 * k) * kRate), i0 = i; i < static_cast<int>((at + 0.95) * kRate); ++i)
+                {
+                    const double t = (i - i0) / static_cast<double>(kRate), end = std::min(1.0, (at + 0.95 - i / static_cast<double>(kRate)) / 0.02);
+                    for (int h = 1; h <= 12; ++h)
+                        x[static_cast<size_t>(i)] += static_cast<float>(0.05 * end / h * std::exp(-t * (2.0 + 0.5 * h))
+                                                                        * std::sin(2.0 * 3.14159265358979 * h * midiToHz(static_cast<float>(strum[k])) * t));
+                }
+        for (int m : held)
+            addTone(x, midiToHz(static_cast<float>(m)), 2.7, 1.0, 0.1);
+        polyphonic::NoteEvidence ev;
+        for (int t = 0; t < 345; ++t)
+        {
+            const float sec = static_cast<float>(t * 256.0 / 22050.0);
+            ev.frameTimes.push_back(sec);
+            for (int k = 0; k < 88; ++k)
+            {
+                float note = 0.02f, onset = 0.02f;
+                auto put = [&](int midi, float from, float to) {
+                    if (k + 21 == midi && sec >= from && sec < to) { note = 0.95f; if (sec < from + 0.013f) onset = 0.9f; }
+                };
+                for (int m : strum) { put(m, 0.5f, 1.44f); put(m, 1.5f, 2.44f); }
+                for (int m : held) put(m, 2.7f, 3.7f);
+                ev.note.push_back(note);
+                ev.onset.push_back(onset);
+            }
+        }
+        auto pm = params;
+        pm.detectionMode = polyphonic::DetectionMode::Learned;
+        const auto A = polyphonic::analyze(x.data(), n, pm, &ev);
+        std::map<int, polyphonic::NoteEdit> all;
+        for (int i = 0; i < static_cast<int>(A.notes.size()); ++i)
+            if (A.notes[static_cast<size_t>(i)].active && A.notes[static_cast<size_t>(i)].startFrame * pm.hop < 2.5 * kRate)
+                all[i].semitones = 4.0f;
+        CHECK(all.size() == 8);
+        const std::vector<std::vector<float>> in{ x, x };
+        const auto up = polyphonic::render(A, in, all);
+        CHECK(up[0] == up[1]);                                 // both channels alike
+        // level of a partial, 0.15 to 0.4 s into a stroke
+        auto level = [&](const std::vector<float>& y, double hz, double at) {
+            double re = 0.0, im = 0.0, w = 0.0;
+            for (int i = static_cast<int>((at + 0.15) * kRate); i < static_cast<int>((at + 0.4) * kRate); ++i)
+            {
+                const double u = (i - (at + 0.15) * kRate) / (0.25 * kRate), g = 0.5 - 0.5 * std::cos(2.0 * 3.14159265358979 * u), p = 2.0 * 3.14159265358979 * hz * i / kRate;
+                re += g * y[static_cast<size_t>(i)] * std::cos(p);
+                im += g * y[static_cast<size_t>(i)] * std::sin(p);
+                w += g;
+            }
+            return 20.0 * std::log10(2.0 * std::sqrt(re * re + im * im) / w + 1e-9);
+        };
+        for (const double at : { 0.5, 1.5 })
+            for (int k = 0; k < 4; ++k)
+            {
+                const double was = midiToHz(static_cast<float>(strum[k])), is = midiToHz(static_cast<float>(strum[k] + 4));
+                const double off = level(up[0], is, at) - level(x, was, at);
+                if (std::fabs(off) >= 1.0)
+                    std::printf("string %d of the stroke at %.1f s: %.1f dB off\n", k, at, off);
+                CHECK(std::fabs(off) < 1.0);
+            }
+        CHECK(level(up[0], midiToHz(59), 0.5) < level(x, midiToHz(59), 0.5) - 40.0);
+        double ahead = 0.0, after = 0.0;
+        for (int i = 0; i < static_cast<int>(0.496 * kRate); ++i)
+            ahead = std::max(ahead, static_cast<double>(std::fabs(up[0][static_cast<size_t>(i)])));
+        for (int i = static_cast<int>(3.0 * kRate); i < n; ++i)
+            after = std::max(after, static_cast<double>(std::fabs(up[0][static_cast<size_t>(i)] - x[static_cast<size_t>(i)])));
+        CHECK(ahead < 1e-6);
+        CHECK(after < 1e-6);                                   // the held notes nobody moved
+        // the same note by note, for comparison, is another sound: the whole move is really in use
+        auto apart = A;
+        apart.params.wholeNotes = 0;
+        CHECK(polyphonic::render(apart, in, all) != up);
+        // one note otherwise: its stroke goes note by note, the other stays one sound; the change alone gives the same
+        auto one = all;
+        one.begin()->second.semitones = 3.0f;
+        const auto mixed = polyphonic::render(A, in, one);
+        const auto range = polyphonic::changedRange(A, in, all, one);
+        CHECK(range.end <= static_cast<int>(1.55 * kRate) || range.end < n);
+        auto patched = up;
+        const auto part = polyphonic::renderRange(A, in, one, range);
+        for (size_t c = 0; c < part.size(); ++c)
+            std::copy(part[c].begin(), part[c].end(), patched[c].begin() + range.start);
+        CHECK(patched == mixed);
+        const auto change = polyphonic::renderChange(A, in, all, one);
+        double worst = 0.0;
+        for (size_t i = 0; i < change.channels[0].size(); ++i)
+            worst = std::max(worst, std::fabs(static_cast<double>(up[0][static_cast<size_t>(change.start) + i]) + change.channels[0][i] - mixed[0][static_cast<size_t>(change.start) + i]));
+        CHECK(worst < 1e-5);
+        std::printf("a strum moved as one sound: old pitch %.0f dB under, silent ahead of it, the rest untouched; change alone within %.0e\n",
+                    level(up[0], midiToHz(59), 0.5) - level(x, midiToHz(59), 0.5), worst);
+    }
+
     // ---- 22. note assignment: restore() takes any active set and rescaled pitches (the
     //          editor's Note Assignment Mode). Notes keep their order, a deactivated note
     //          gets no masks and stays in the recording, a note moved to its octave gets
