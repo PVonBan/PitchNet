@@ -150,7 +150,7 @@ class Material(torch.utils.data.IterableDataset):
                     return (e + .01) * 10 ** (-tilt * math.log2(h) / 20 * .6)
                 y += (lev(v0) * (1 - mix) + lev(v1) * mix) * np.sin((h * ph) % 6.2831853).astype(np.float32)
             y += rng.uniform(.005, .06) * lfilter([1, -.9], [1], rng.standard_normal(k)).astype(np.float32) * np.abs(y).max()
-            at, re = int(rng.uniform(.01, .08) * SR), int(.06 * SR)
+            at, re = min(k // 2, int(rng.uniform(.01, .08) * SR)), min(k // 2, int(.06 * SR))
             y[:at] *= np.linspace(0, 1, at); y[-re:] *= np.linspace(1, 0, re)
             y *= 10 ** (g / 20) / (np.sqrt(np.mean(y ** 2)) + 1e-9)
             a = int(on * SR)
