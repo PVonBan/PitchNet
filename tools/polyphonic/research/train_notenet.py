@@ -468,7 +468,7 @@ def main():
     it, held = iter(torch.utils.data.DataLoader(Material(a.lib, 987654), batch_size=a.batch)), []
     for _ in range(8): held.append(next(it))
     data = iter(make(a.seed * 1000 + step0, a.workers))
-    start, step, run, waits = time.time(), step0, [], 0.
+    start, step, run, waits, bad = time.time(), step0, [], 0., 0
     while True:
         frac = (time.time() - start) / (a.minutes * 60)
         if frac >= 1: break
@@ -478,23 +478,26 @@ def main():
         net.train()
         with torch.no_grad():
             h = net.spectra(x[:, :, None]).contiguous(memory_format=torch.contiguous_format)
-        with torch.autocast(dev, dtype=torch.float16 if dev != 'cpu' else torch.bfloat16, enabled=dev != 'cpu'):
-            n, s = net.notes(h)
-        n, s = n.float(), s.float()
+        n, s = net.notes(h)                    # (half precision overflowed to NaN on MPS)
         ln = F.binary_cross_entropy_with_logits(n, y, reduction='none', pos_weight=torch.tensor(2., device=dev))
         lo = F.binary_cross_entropy_with_logits(s, o, reduction='none', pos_weight=torch.tensor(4., device=dev))
         loss = (ln * w).mean() * 10 + lo.mean() * 10
         opt.zero_grad(); loss.backward()
-        torch.nn.utils.clip_grad_norm_(net.parameters(), 1.)
-        opt.step(); step += 1
+        norm = float(torch.nn.utils.clip_grad_norm_(net.parameters(), 1.))
+        step += 1
+        if not math.isfinite(norm):
+            bad += 1
+            if bad > 20: raise SystemExit(f'step {step}: the gradient is not finite, 20 times')
+            continue
+        opt.step()
         if step % 5 == 0:
             d = min(.998, (1 + step) / (20 + step)) ** 5
             with torch.no_grad():
                 for k, v in net.state_dict().items():
                     if v.dtype.is_floating_point: ema[k].mul_(d).add_(v, alpha=1 - d)
                     else: ema[k].copy_(v)
-        if step % 50 == 0: run.append(float(loss))
-        if step % 1000 == 0 or step == step0 + 200:
+        if step % 25 == 0: run.append(float(loss))
+        if step % 1000 == 0 or step in (step0 + 200, step0 + 500):
             keep = {k: v.detach().clone() for k, v in net.state_dict().items()}
             net.load_state_dict(ema); net.eval()
             sc = []
