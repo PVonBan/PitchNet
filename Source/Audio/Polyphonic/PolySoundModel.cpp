@@ -123,20 +123,26 @@ void refineShares(const ShareRefiner& refiner, const std::vector<Candidate>& not
             }
         }
     }
-    // together never more than the bin holds
+    // the network divides what the notes have there; how much that is together, the model has already said
+    // (left to itself it claims a little less than all, which stays behind when a whole chord is moved)
     for (size_t q = 0; q < order.size();)
     {
         size_t r = q;
-        float sum = 0.0f;
+        float before = 0.0f, sum = 0.0f;
         bool any = false;
         for (; r < order.size() && cell[order[r]] == cell[order[q]]; ++r)
         {
-            any = any || learned[order[r]] >= 0.0f;
-            sum += learned[order[r]] >= 0.0f ? learned[order[r]] : shares[order[r]];
+            const size_t e = order[r];
+            any = any || learned[e] >= 0.0f;
+            before += shares[e];
+            sum += learned[e] >= 0.0f ? learned[e] : shares[e];
         }
-        const float k = sum > 1.0f ? 1.0f / sum : 1.0f;
-        for (size_t s = q; any && s < r; ++s)
-            shares[order[s]] = (learned[order[s]] >= 0.0f ? learned[order[s]] : shares[order[s]]) * k;
+        const float k = sum > 1e-6f ? std::min(before, 1.0f) / sum : 0.0f;
+        for (size_t s = q; any && k > 0.0f && s < r; ++s)
+        {
+            const size_t e = order[s];
+            shares[e] = std::min(1.0f, (learned[e] >= 0.0f ? learned[e] : shares[e]) * k);
+        }
         q = r;
     }
 }
