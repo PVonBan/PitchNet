@@ -381,6 +381,36 @@ instrument-family or source-recording holdout.
 \*The organ samples carry a quiet sub-octave rank (a C4 key also sounds C3 at
 −22 dB), which the labels count as wrong; organ precision is understated.
 
+## Notes read from evidence: the Guided detector since 2026-12-28
+
+**Guided** (now the default) no longer steers the harmonic search. Two small networks of our own, trained on
+recorded instruments, do the two things the search and the sound model were weakest at:
+
+* **NoteNet** (`notenet.onnx`, 0.8 million weights) hears two seconds at a time and says for each of 88 keys, every
+  11.6 ms, whether it sounds and whether it starts. `PolyNoteDecoder.cpp` turns that into notes: hysteresis per key
+  (`Params::decodeOn`, `decodeKeep`), a new stroke where the onset evidence peaks (`decodeOnset`), pieces that hand over
+  between neighbouring keys without an onset joined (a slide, wide vibrato), one pitch between two keys kept once. The
+  pitch curve then comes from the recording: the best path through the harmonic-sum landscape within a semitone of the
+  key, refined on the spectral peaks. What it half believes (`decodeUnsure`) is kept as a candidate for Note Assignment.
+* **ShareNet** (`sharenet.onnx`, 0.6 million weights) corrects the sound model's split of a bin where two notes' partials
+  meet: it sees the note's whole pattern of partials over time and what the others are modelled to have there. Bins no
+  other note reaches keep the model's own share (`refineShares` in `PolySoundModel.cpp`).
+
+Without the first model Guided is the earlier neural-guided search; without the second the sound model is as before.
+Harmonic is unchanged.
+
+Material: `research/make_library.py` fetches about 70 instruments (guitars, basses, pianos, organs, winds, strings);
+`research/make_hard_corpus.py` builds the tests: 7ths to 13ths, altered and close chords, octaves, strums, moving
+harmonies, a band, single lines. **No instrument of the test set is in the training.** `research/evaluate_hard.py` scores by
+kind, `research/evaluate_stacks.py` on a musician's own single-line tracks added together. RESULTS_TABLE
+
+Training: `research/train_notenet.py`, `research/make_shares.py` + `research/train_sharenet.py` (an Apple M5: about three
+hours and one hour).
+
+**Chord names.** The chord track now recognises 9sus4, 11, 13, maj13, m11, m13, 7b9, 7#9, 7#11, 7b13, maj7#11, add11 and
+their like, each only where every tone it claims really sounds: 71 % of random extended chords are named exactly from
+their true notes, 6 % before; common chords and inversions are unchanged (`research/chord_names.cpp`).
+
 ## Known limitations
 
 - **Octave doublings.** C3 + C4 struck together: every partial of C4 is an even
