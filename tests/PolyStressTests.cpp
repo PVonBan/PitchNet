@@ -108,7 +108,7 @@ int main(int argc, char** argv)
                 if (static_cast<int>(c.size()) != n) fail("length");
                 for (float v : c) { if (!std::isfinite(v)) fail("not a number"); if (std::fabs(v) > 12.0 * top) fail("far too loud"); }
             }
-            const auto range = polyphonic::changedRange(A, n, before, edits);
+            const auto range = polyphonic::changedRange(A, x, before, edits);
             const auto part = polyphonic::renderRange(A, x, edits, range);
             for (size_t c = 0; c < part.size(); ++c)
                 for (size_t i = 0; i < part[c].size(); ++i) running[c][static_cast<size_t>(range.start) + i] = part[c][i];

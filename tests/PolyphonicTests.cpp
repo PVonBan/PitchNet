@@ -1074,7 +1074,7 @@ int main()
                 else
                     next[ni] = ed;
             }
-            const auto range = polyphonic::changedRange(A, static_cast<int>(x.size()), edits, next);
+            const auto range = polyphonic::changedRange(A, { x }, edits, next);
             const auto part = polyphonic::renderRange(A, channels, next, range, nullptr, cache.get());
             auto spliced = previous;
             CHECK(part.size() == channels.size());
@@ -1105,7 +1105,7 @@ int main()
             edits = std::move(next);
         }
         // nothing changed: nothing to render
-        CHECK(polyphonic::changedRange(A, static_cast<int>(x.size()), edits, edits).empty());
+        CHECK(polyphonic::changedRange(A, { x }, edits, edits).empty());
         // a full render through the now well-filled cache is the full render, as is one through a
         // cache made for other channels (it starts over)
         {

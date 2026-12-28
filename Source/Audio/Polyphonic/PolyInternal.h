@@ -202,6 +202,28 @@ std::vector<Candidate> decodeNotes(const Context& ctx, const NoteEvidence& evide
 void scoreCandidates(const Context& ctx, std::vector<Candidate>& cands, const NoteEvidence* evidence,
                      std::vector<CandidateFeatures>* exportTo = nullptr);
 
+// ---- PolyRenderer.cpp ----
+/** Where the recording's attack near a note's first frame is, in frames, and how sharply it rises (power). */
+double attackFrame(const std::vector<std::vector<float>>& channels, int startFrame, const Params& p, double* rise = nullptr);
+
+// ---- PolyWholeShift.cpp ----
+/** A stretch of the recording in which every note moves alike, moved as one sound. */
+struct WholeSpan
+{
+    int from = 0, to = 0;              // samples
+    int fadeOut = 0;                   // samples before `to` over which it returns to the recording
+    float semitones = 0.0f, gainDb = 0.0f;
+    std::vector<int> notes;            // the notes it plays (their own edits are then left out)
+    bool operator==(const WholeSpan& o) const
+    {
+        return from == o.from && to == o.to && fadeOut == o.fadeOut && semitones == o.semitones && gainDb == o.gainDb && notes == o.notes;
+    }
+};
+std::vector<WholeSpan> wholeSpans(const Analysis& A, const std::vector<std::vector<float>>& channels, const std::map<int, NoteEdit>& edits);
+/** Samples [from, to) of the recording, moved as a whole; depends on nothing outside them. */
+std::vector<std::vector<float>> shiftWhole(const std::vector<std::vector<float>>& channels, int from, int to, double semitones,
+                                           const Params& p, const std::atomic<bool>* cancel);
+
 // ---- PolySoundModel.cpp ----
 // `progress` (optional) gets the share of the recording done, 0..1, after each block.
 void buildMasks(const Context& ctx, const std::vector<Candidate>& notes, Analysis& out,

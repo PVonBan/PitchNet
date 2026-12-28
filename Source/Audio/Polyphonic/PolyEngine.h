@@ -149,6 +149,8 @@ struct Params
     int postFrames = 3;
 
     // ---- rendering ----
+    int wholeNotes = 3;                // this many notes together that all move alike are moved as one sound (0: never)
+    double wholeSplitHz = 500.0;       // below, its partials are read with the long window
     float stretchAttackSeconds = 0.08f; // a stretched note's first part keeps its speed
     float cutFadeSeconds = 0.15f;      // a shortened note fades out over this long before its new end
     // Lengthening a DECAYING note (piano, harp): its level falls faster than this after the attack
@@ -504,14 +506,14 @@ struct SampleRange
 };
 
 /**
- * The samples of render() that can differ between `previousEdits` and `edits` over
- * `numSamples` of audio (the channels' length): the samples of every frame a changed note
- * reaches under its old or new edit. Outside the range the two renders are identical, and
+ * The samples of render() that can differ between `previousEdits` and `edits`: the samples
+ * of every frame a changed note reaches under its old or new edit, and of every stretch that
+ * is, or was, moved as one sound (Params::wholeNotes). Outside the range the two renders are identical, and
  * renderRange() over it gives exactly the samples render(edits) has there, so the previous render
  * with this range replaced IS the new render. Empty when nothing changed. The cost of a
  * re-render then follows the change, not the number of edits or the length of the recording.
  */
-SampleRange changedRange(const Analysis& analysis, int numSamples,
+SampleRange changedRange(const Analysis& analysis, const std::vector<std::vector<float>>& channels,
                          const std::map<int, NoteEdit>& previousEdits,
                          const std::map<int, NoteEdit>& edits);
 
