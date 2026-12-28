@@ -441,7 +441,12 @@ edit, background included), `PolyWholeShift.cpp` moves the recording itself:
 
 Twelve synthetic guitar voicings at +-4 st, partials off by more than 3 dB: 11.5 % with the border at 250 Hz, 2.9 % at 1 kHz.
 The price in the attack is 0.02 to 0.24 dB. `research/evaluate_strums.py` compares recorded acoustic and electric guitars with
-the same strum played at the new pitch.
+the same strum played at the new pitch (+-2 and +-4 st, dB, lower is better; the attack measure bottoms out near -8.8):
+
+| | Rubber Band 3 | note by note | whole |
+|---|---|---|---|
+| attack | -5.4 to -6.3 | -6.1 to -6.7 | -6.5 to -7.2 |
+| tone balance | 1.9 to 2.3 | 0.5 to 0.6 | 0.3 to 0.4 |
 
 ## Known limitations
 
