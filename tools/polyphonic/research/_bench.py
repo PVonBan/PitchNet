@@ -19,7 +19,7 @@ class Fq(nn.Module):      # dense mixing along pitch, shared over time and group
 def run(m,shape,amp):
     m=m.to(d); x=torch.randn(shape,device=d)
     def f():
-        with torch.autocast('mps',dtype=torch.float16,enabled=amp): y=m(x)
+        with torch.autocast('mps',dtype=torch.float16,enabled=bool(amp)): y=m(x)
         y.float().square().mean().backward()
     return f
 for amp in (0,1):
