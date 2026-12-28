@@ -146,6 +146,59 @@ std::vector<std::vector<Track>> chains(std::vector<Track> tracks, const Params& 
 }
 } // namespace
 
+void joinDoubled(const Context& ctx, std::vector<Candidate>& notes)
+{
+    const int minLen = std::max(3, static_cast<int>(std::lround(ctx.p.decodeMinSeconds * ctx.p.sampleRate / ctx.p.hop)));
+    // keep frames [a, b] of a note
+    auto trim = [](Candidate& n, int a, int b) {
+        const auto cut = [&](auto& v) {
+            v.erase(v.begin() + (b - n.start + 1), v.end());
+            v.erase(v.begin(), v.begin() + (a - n.start));
+        };
+        cut(n.f0);
+        cut(n.cents);
+        cut(n.strength);
+        n.start = a;
+        n.end = b;
+    };
+    std::stable_sort(notes.begin(), notes.end(), [](const Candidate& x, const Candidate& y) { return x.start < y.start; });
+    std::vector<uint8_t> gone(notes.size(), 0);
+    for (size_t i = 0; i < notes.size(); ++i)
+        for (size_t j = i + 1; j < notes.size() && !gone[i]; ++j)
+        {
+            auto &a = notes[i], &b = notes[j];
+            if (b.start > a.end)
+                break;
+            if (gone[j])
+                continue;
+            const int from = std::max(a.start, b.start), to = std::min(a.end, b.end);
+            int close = 0;
+            double sa = 0.0, sb = 0.0;
+            for (int t = from; t <= to; ++t)
+            {
+                close += std::fabs(1200.0f * std::log2(a.f0At(t) / b.f0At(t))) < 60.0f ? 1 : 0;
+                sa += a.strength[static_cast<size_t>(t - a.start)];
+                sb += b.strength[static_cast<size_t>(t - b.start)];
+            }
+            const int overlap = to - from + 1;
+            if (close < 0.6 * overlap)
+                continue;
+            if (overlap >= 0.6 * std::min(a.length(), b.length()))
+                gone[a.length() != b.length() ? (a.length() < b.length() ? i : j) : (sa < sb ? i : j)] = 1;
+            else if (b.end > a.end && b.start - a.start >= minLen)
+                trim(a, a.start, b.start - 1);          // the first hands over to the second
+        }
+    size_t k = 0;
+    for (size_t i = 0; i < notes.size(); ++i)
+        if (!gone[i])
+        {
+            if (k != i)
+                notes[k] = std::move(notes[i]);
+            ++k;
+        }
+    notes.resize(k);
+}
+
 std::vector<Candidate> decodeNotes(const Context& ctx, const NoteEvidence& evidence, std::vector<Candidate>& unsure)
 {
     const Params& p = ctx.p;

@@ -191,6 +191,8 @@ void refineOnsets(const Context& ctx, std::vector<Candidate>& notes);
 void landscape(const Context& ctx, const std::function<void(int, const float*, int, int)>& each);
 
 // ---- PolyNoteDecoder.cpp ----
+/** After refinement: one pitch between two keys (a slide, wide vibrato, a take off concert pitch) read as both is one note. */
+void joinDoubled(const Context& ctx, std::vector<Candidate>& notes);
 /** The notes evidence with onsets (NoteEvidence::onset) says are there, and in `unsure` what it only half believes. */
 std::vector<Candidate> decodeNotes(const Context& ctx, const NoteEvidence& evidence, std::vector<Candidate>& unsure);
 

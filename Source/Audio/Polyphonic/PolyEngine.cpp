@@ -102,6 +102,7 @@ bool detectNotes(detail::Context& ctx, const float* mono, int numSamples, const 
         active = decodeNotes(ctx, *getEvidence(), inactive);
         if (cancelled()) return false;
         refineCandidates(ctx, active, 35.0f);
+        joinDoubled(ctx, active);
         refineCandidates(ctx, inactive, 35.0f);
         report(0.6f);
     }
