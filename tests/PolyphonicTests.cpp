@@ -1307,6 +1307,26 @@ int main()
             c4 += nearest == 60.0f ? 1 : 0;
         }
         CHECK(active == 6 && c4 == 2);
+        // a tone halfway between two keys, with both of them lit, is one note at its real pitch
+        {
+            std::vector<float> between(static_cast<size_t>(2.0 * kRate), 0.0f);
+            addTone(between, midiToHz(64) * std::pow(2.0, 0.5 / 12.0), 0.2, 1.5, 0.2);
+            polyphonic::NoteEvidence both;
+            for (int t = 0; t < 172; ++t)
+            {
+                const float sec = static_cast<float>(t * 256.0 / 22050.0);
+                both.frameTimes.push_back(sec);
+                for (int k = 0; k < 88; ++k)
+                {
+                    const bool on = (k == 43 || k == 44) && sec >= 0.2f && sec < 1.7f;
+                    both.note.push_back(on ? 0.9f : 0.02f);
+                    both.onset.push_back(on && sec < 0.215f ? 0.9f : 0.02f);
+                }
+            }
+            const auto one = polyphonic::analyze(between.data(), static_cast<int>(between.size()), pm, &both);
+            CHECK(one.notes.size() == 1 && one.notes[0].active);
+            CHECK(std::fabs(one.notes[0].medianMidi() - 64.5f) < 0.08f);
+        }
         // evidence without onsets: the guided search instead
         auto noOnsets = ev;
         noOnsets.onset.clear();
