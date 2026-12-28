@@ -5,6 +5,7 @@
 #include "../Source/Audio/Polyphonic/PolyInternal.h"   // test 15 calls the fragment merge directly
 #include "TestAssert.h"
 
+#include <mutex>
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -1261,6 +1262,70 @@ int main()
         CHECK(fallback.params.detectionMode == polyphonic::DetectionMode::Harmonic);
         CHECK(same(fallback, harmonic));
         std::printf("evidence when needed: asked once, same result in both modes; guided without it = harmonic\n");
+    }
+
+    // ---- 21b. notes read from evidence with onsets: a close chord (C D Eb G and the octave), one key struck
+    //           again, a slide of a semitone that stays one note, and what is only half believed kept as a candidate ----
+    {
+        std::vector<float> x(static_cast<size_t>(3.0 * kRate), 0.0f);
+        const int chord[] = { 60, 62, 63, 67, 72 };
+        for (int m : chord)
+            addTone(x, midiToHz(m), 0.2, 1.2, 0.08);
+        addTone(x, midiToHz(60), 1.5, 1.2, 0.1);
+        polyphonic::NoteEvidence ev;
+        for (int t = 0; t < 260; ++t)
+        {
+            const float sec = static_cast<float>(t * 256.0 / 22050.0);
+            ev.frameTimes.push_back(sec);
+            for (int k = 0; k < 88; ++k)
+            {
+                const int midi = k + 21;
+                const bool first = sec >= 0.2f && sec < 1.4f && std::find(std::begin(chord), std::end(chord), midi) != std::end(chord);
+                const bool again = midi == 60 && sec >= 1.4f && sec < 2.7f;
+                const bool maybe = midi == 79 && sec >= 0.4f && sec < 0.8f;
+                ev.note.push_back(first || again ? 0.95f : maybe ? 0.35f : 0.02f);
+                const bool on = (first && sec < 0.215f) || (midi == 60 && std::fabs(sec - 1.5f) < 0.006f);
+                ev.onset.push_back(on ? 0.9f : 0.02f);
+            }
+        }
+        auto pm = params;
+        pm.detectionMode = polyphonic::DetectionMode::Learned;
+        const auto A = polyphonic::analyze(x.data(), static_cast<int>(x.size()), pm, &ev);
+        CHECK(A.params.detectionMode == polyphonic::DetectionMode::Learned);
+        int active = 0, c4 = 0;
+        for (const auto& n : A.notes)
+        {
+            const float midi = n.medianMidi(), nearest = std::round(midi);
+            if (!n.active)
+            {
+                CHECK(nearest == 79.0f && n.probability < pm.activationThreshold);
+                continue;
+            }
+            ++active;
+            CHECK(std::fabs(midi - nearest) < 0.06f);          // in tune, whatever sounds a semitone away
+            CHECK(n.probability >= pm.activationThreshold);
+            c4 += nearest == 60.0f ? 1 : 0;
+        }
+        CHECK(active == 6 && c4 == 2);
+        // evidence without onsets: the guided search instead
+        auto noOnsets = ev;
+        noOnsets.onset.clear();
+        CHECK(polyphonic::analyze(x.data(), static_cast<int>(x.size()), pm, &noOnsets).params.detectionMode == polyphonic::DetectionMode::NeuralGuided);
+        // learned shares: asked for every note; the model's own when the refiner declines; never more than the whole bin
+        auto declined = pm;
+        int asked = 0;
+        std::mutex lock;
+        declined.refiner = std::make_shared<const polyphonic::ShareRefiner>([&](const polyphonic::SharePatch& q, std::vector<float>&) {
+            const std::lock_guard<std::mutex> hold(lock);
+            ++asked;
+            CHECK(q.cells() == q.mix.size() && q.frames > 0 && q.harmonics > 0);
+            return false;
+        });
+        const auto D = polyphonic::analyze(x.data(), static_cast<int>(x.size()), declined, &ev);
+        CHECK(asked >= active);
+        for (size_t i = 0; i < A.masks.size(); ++i)
+            CHECK(D.masks[i].weights == A.masks[i].weights);
+        std::printf("evidence with onsets: %d notes of a close chord, a second stroke, one candidate; learned shares optional\n", active);
     }
 
     // ---- 22. note assignment: restore() takes any active set and rescaled pitches (the

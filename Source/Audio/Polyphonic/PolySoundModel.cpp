@@ -123,10 +123,14 @@ void refineShares(const ShareRefiner& refiner, const std::vector<Candidate>& not
     {
         size_t r = q;
         float sum = 0.0f;
+        bool any = false;
         for (; r < order.size() && cell[order[r]] == cell[order[q]]; ++r)
+        {
+            any = any || learned[order[r]] >= 0.0f;
             sum += learned[order[r]] >= 0.0f ? learned[order[r]] : shares[order[r]];
+        }
         const float k = sum > 1.0f ? 1.0f / sum : 1.0f;
-        for (size_t s = q; s < r; ++s)
+        for (size_t s = q; any && s < r; ++s)
             shares[order[s]] = (learned[order[s]] >= 0.0f ? learned[order[s]] : shares[order[s]]) * k;
         q = r;
     }

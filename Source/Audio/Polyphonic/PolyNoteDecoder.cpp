@@ -215,7 +215,10 @@ std::vector<Candidate> decodeNotes(const Context& ctx, const NoteEvidence& evide
             s += std::fabs(k.mean) * (k.end - k.start + 1);
             frames += k.end - k.start + 1;
         }
-        n.probability = static_cast<float>(s / std::max(1, frames));
+        // notes score from the activation threshold up, candidates below it (the note assignment slider's scale)
+        const float mean = static_cast<float>(s / std::max(1, frames)), th = p.activationThreshold;
+        n.probability = i < numSure ? th + (1.0f - th) * std::clamp((mean - p.decodeKeep) / (1.0f - p.decodeKeep), 0.0f, 1.0f)
+                                    : 0.98f * th * std::clamp(mean / p.decodeOn, 0.0f, 1.0f);
         near[i].assign(static_cast<size_t>(n.length()) * width, 0.0f);
     }
     landscape(ctx, [&](int t, const float* row, int lo, int count) {
