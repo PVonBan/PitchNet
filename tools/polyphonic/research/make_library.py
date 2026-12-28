@@ -32,7 +32,7 @@ SPECS = [
     ('eguitar_emily', 'guitar', 'train', S + 'karoryfer.emilyguitar', rf'notes/{N}_\w+_rr1\.wav', 3),
     ('nylon', 'guitar', 'train', 'freepats/spanish-classical-guitar', rf'samples/{N}\.flac', 1),
     ('aguitar_shiny', 'guitar', 'test', S + 'karoryfer.shinyguitar', rf'Samples/acoustic/{N}_vl[24]_rr1_1\.wav', 2),
-    ('eguitar_shiny', 'guitar', 'test', S + 'karoryfer.shinyguitar', rf'Samples/electric/{N}_vl[24]_rr1_1\.wav', 2),
+    ('eguitar_shiny', 'guitar', 'test', S + 'karoryfer.shinyguitar', rf'Samples/electric/{N}_vl[24]_rr1_2\.wav', 2),
     # basses
     ('ebass_growly', 'bass', 'train', S + 'karoryfer.growlybass', rf'sustain/{N}_\w+_rr1\.wav', 3),
     ('dbass_pizz', 'bass', 'train', S + 'dsmolken.double-bass', rf'pizz/pizz_{N}_\w+\.wav', 2),
@@ -45,7 +45,6 @@ SPECS = [
     ('piano_kawai', 'piano', 'test', V, rf'.*Grand Piano, Kawai/Sustains/GPiano_sus_{N}_v[24]_rr1_Player\.wav', 2),
     ('rhodes', 'epiano', 'train', S + 'jlearman.jRhodes3c', r'.*__([A-G][#bs]?\d)_\d+-stereo\.flac', 3),
     ('fm_piano', 'epiano', 'test', V, rf'.*FM Piano/FMPiano_{N}_vl\d\.wav', 2),
-    ('clavisynth', 'epiano', 'train', V, rf'.*Clavisynth/Clavisynth_{N}_vl\d\.wav', 2),
     ('harpsi_english', 'harpsichord', 'train', V, rf'.*English/Sustains/Normal/.*_Sus_{N}_rr1\.wav', 1),
     ('harpsi_italian', 'harpsichord', 'train', V, rf'.*Italian/Sustains/stop1/Harpsichord_stop1_{N}_1\.wav', 1),
     ('harpsi_french', 'harpsichord', 'test', V, rf'.*French/Sustains/Harpsi2_Normal_{N}_rr1_Main\.wav', 1),
@@ -223,9 +222,9 @@ def main():
             r = np.array(r)                                   # [files, octave, (odd share, energy)]
             odd = np.median(r[:, :, 0], 0)
             e = np.median(10 * np.log10(r[:, :, 1] + 1e-12) - 10 * np.log10(r[:, :, 1].max(1, keepdims=True) + 1e-12), 0)
-            # the named octave holds unless its odd partials are empty (it sounds higher) or the octave
+            # the named octave holds unless its odd partials are all but empty (it sounds higher) or the octave
             # below has odd partials of its own (it sounds lower)
-            shift = -12 if odd[0] > .12 else 12 if odd[1] < .02 else 0
+            shift = -12 if odd[0] > .12 else 12 if odd[1] < .12 else 0
             jobs = [(f'{folder}/{f}', m + shift, f'{lib}/notes/{inst}_{m + shift:03d}_{i}.wav') for i, (m, f) in enumerate(files)]
             kept = 0
             for (src, m, out), res in zip(jobs, pool.map(finish, jobs)):
