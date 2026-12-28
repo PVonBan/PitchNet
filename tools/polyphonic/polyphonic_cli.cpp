@@ -41,7 +41,11 @@ static bool readEvidence(const std::string& path, polyphonic::NoteEvidence& ev)
     ev.note.resize(static_cast<size_t>(frames) * 88);
     f.read(reinterpret_cast<char*>(ev.frameTimes.data()), 4 * frames);
     f.read(reinterpret_cast<char*>(ev.note.data()), 4 * 88 * frames);
-    return static_cast<bool>(f);
+    const bool ok = static_cast<bool>(f);
+    ev.onset.resize(ev.note.size());       // optional: older files hold the note evidence only
+    f.read(reinterpret_cast<char*>(ev.onset.data()), 4 * 88 * frames);
+    if (!f) ev.onset.clear();
+    return ok;
 }
 
 int main(int argc, char** argv)
@@ -75,6 +79,7 @@ int main(int argc, char** argv)
         {
             const auto name = next();
             if (name == "harmonic") detectionMode = polyphonic::DetectionMode::Harmonic;
+            else if (name == "learned") detectionMode = polyphonic::DetectionMode::Learned;
             else if (name == "guided") detectionMode = polyphonic::DetectionMode::NeuralGuided;
             else
             {
@@ -167,6 +172,7 @@ int main(int argc, char** argv)
             f.write(reinterpret_cast<const char*>(&frames), 4);
             f.write(reinterpret_cast<const char*>(ev.frameTimes.data()), 4 * frames);
             f.write(reinterpret_cast<const char*>(ev.note.data()), 4 * 88 * frames);
+            f.write(reinterpret_cast<const char*>(ev.onset.data()), static_cast<std::streamsize>(4 * ev.onset.size()));
         }
     }
     auto params = polyphonic::Params::forSampleRate(in.sampleRate);
@@ -176,7 +182,8 @@ int main(int argc, char** argv)
     params.exportFeatures = !dumpFeatures.empty();
     if (!naturalDecay)
         params.naturalDecaySlopeDb = 0.0f;
-    const char* detectorName = detectionMode == polyphonic::DetectionMode::NeuralGuided ? "guided" : "harmonic";
+    const char* detectorName = detectionMode == polyphonic::DetectionMode::Learned ? "learned"
+                             : detectionMode == polyphonic::DetectionMode::NeuralGuided ? "guided" : "harmonic";
     if (detectionMode == polyphonic::DetectionMode::NeuralGuided)
         std::fprintf(stderr, "detector: guided%s\n", ev.empty() ? " (harmonic fallback: no neural evidence)" : "");
     const auto t0 = std::chrono::steady_clock::now();

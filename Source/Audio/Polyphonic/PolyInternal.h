@@ -169,7 +169,8 @@ float hzToField(float hz, const Params& p);
 float fieldToHz(float c, const Params& p);
 std::vector<Candidate> extractCandidates(Context& ctx, const std::atomic<bool>* cancel);
 void pruneCandidates(const Context& ctx, std::vector<Candidate>& cands);
-void refineCandidates(const Context& ctx, std::vector<Candidate>& cands);
+/** Pitch from the spectral peaks at the partials; never further than maxCents from the candidate's own path. */
+void refineCandidates(const Context& ctx, std::vector<Candidate>& cands, float maxCents = 1200.0f);
 std::vector<float> harmonicEnvelope(const Context& ctx, const Candidate& n, int numHarmonics, int t0, int t1);
 /** envMax: the maximum of env when the caller already has it (computed otherwise). */
 bool isReattack(const std::vector<float>& env, int i, float ratio = 2.0f, float floorRel = 0.1f, float envMax = -1.0f);
@@ -185,6 +186,13 @@ std::vector<Candidate> splitReattacks(const Context& ctx, const std::vector<Cand
 /** One note per stroke from overlapping or touching notes of one pitch (see PolyExtraction.cpp). */
 std::vector<Candidate> mergeFragments(const Context& ctx, std::vector<Candidate> notes, bool overlapsOnly = false);
 void refineOnsets(const Context& ctx, std::vector<Candidate>& notes);
+
+/** The harmonic-sum landscape, frame by frame: each(t, row, firstField, count). */
+void landscape(const Context& ctx, const std::function<void(int, const float*, int, int)>& each);
+
+// ---- PolyNoteDecoder.cpp ----
+/** The notes evidence with onsets (NoteEvidence::onset) says are there, and in `unsure` what it only half believes. */
+std::vector<Candidate> decodeNotes(const Context& ctx, const NoteEvidence& evidence, std::vector<Candidate>& unsure);
 
 // ---- PolyPurifier.cpp ----
 void scoreCandidates(const Context& ctx, std::vector<Candidate>& cands, const NoteEvidence* evidence,

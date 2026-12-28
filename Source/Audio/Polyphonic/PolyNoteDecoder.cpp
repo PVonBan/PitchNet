@@ -1,0 +1,297 @@
+// Polyphonic engine - notes read straight from strong neural evidence (NoteNet: which semitones sound and which
+// start, per frame), with their pitch taken from the recording.
+//
+// The harmonic search (PolyExtraction.cpp) explains a chord by withdrawing one harmonic series after another, and
+// its order matters: a chord's inner notes, octaves and close neighbours are what is left when their partials have
+// already been given away. Here the network has heard the whole chord at once and says which keys are down; the
+// spectrum only says where exactly within that semitone each note sounds, frame by frame.
+
+#include "PolyInternal.h"
+
+#include <array>
+
+namespace polyphonic
+{
+namespace detail
+{
+
+namespace
+{
+struct Track
+{
+    int key = 0;                       // 0..87 from A0
+    int start = 0, end = 0;            // frames, inclusive
+    float mean = 0.0f;                 // of the note evidence
+    float attack = 0.0f;               // the onset evidence at its start
+};
+
+/** The evidence on the analysis frames. */
+struct Grid
+{
+    int frames = 0;
+    std::vector<float> note, onset;
+    float n(int t, int k) const { return note[static_cast<size_t>(t) * 88 + static_cast<size_t>(k)]; }
+    float o(int t, int k) const { return onset[static_cast<size_t>(t) * 88 + static_cast<size_t>(k)]; }
+};
+
+Grid onFrames(const Context& ctx, const NoteEvidence& ev)
+{
+    Grid g;
+    g.frames = ctx.numFrames;
+    g.note.assign(static_cast<size_t>(g.frames) * 88, 0.0f);
+    g.onset.assign(g.note.size(), 0.0f);
+    const int last = static_cast<int>(ev.frameTimes.size()) - 1;
+    int e = 0;
+    for (int t = 0; t < g.frames; ++t)
+    {
+        const float sec = static_cast<float>(t * ctx.p.hop / ctx.p.sampleRate);
+        while (e < last && ev.frameTimes[static_cast<size_t>(e + 1)] <= sec)
+            ++e;
+        // between two evidence frames: in proportion for the note, the larger for the (short) onset
+        const int f = std::min(last, e + 1);
+        const float ta = ev.frameTimes[static_cast<size_t>(e)], tb = ev.frameTimes[static_cast<size_t>(f)];
+        const float u = tb > ta ? std::clamp((sec - ta) / (tb - ta), 0.0f, 1.0f) : 0.0f;
+        for (int k = 0; k < 88; ++k)
+        {
+            const size_t a = static_cast<size_t>(e) * 88 + static_cast<size_t>(k), b = static_cast<size_t>(f) * 88 + static_cast<size_t>(k);
+            const size_t i = static_cast<size_t>(t) * 88 + static_cast<size_t>(k);
+            g.note[i] = ev.note[a] * (1.0f - u) + ev.note[b] * u;
+            g.onset[i] = u < 0.5f ? ev.onset[a] : ev.onset[b];
+        }
+    }
+    return g;
+}
+
+/** Runs of one key above `on`, held while above `keep`, cut where the onset evidence says it is struck again. */
+void tracksOfKey(const Grid& g, int k, const Params& p, float on, float keep, int minLen, std::vector<Track>& out)
+{
+    const int T = g.frames;
+    auto isOnset = [&](int t) {
+        if (g.o(t, k) < p.decodeOnset)
+            return false;
+        for (int d = -3; d <= 3; ++d)
+            if (d != 0 && t + d >= 0 && t + d < T && (g.o(t + d, k) > g.o(t, k) || (g.o(t + d, k) == g.o(t, k) && d < 0)))
+                return false;
+        return true;
+    };
+    for (int t = 0; t < T; ++t)
+    {
+        if (g.n(t, k) < on)
+            continue;
+        int a = t, b = t;
+        while (a > 0 && g.n(a - 1, k) >= keep)
+            --a;
+        int below = 0;
+        for (int s = t + 1; s < T; ++s)
+        {
+            if (g.n(s, k) >= keep)
+            {
+                b = s;
+                below = 0;
+            }
+            else if (++below > 2)
+                break;
+        }
+        // the onsets inside: the first one near the start sets the start, later ones cut
+        std::vector<int> starts{ a };
+        for (int s = std::max(0, a - 4); s <= b - minLen / 2; ++s)
+        {
+            if (!isOnset(s))
+                continue;
+            if (s <= a + 5 && starts.size() == 1)
+                starts.front() = s;
+            else if (s - starts.back() >= minLen)
+                starts.push_back(s);
+        }
+        for (size_t q = 0; q < starts.size(); ++q)
+        {
+            Track n;
+            n.key = k;
+            n.start = starts[q];
+            n.end = q + 1 < starts.size() ? starts[q + 1] - 1 : b;
+            double s = 0.0;
+            for (int f = n.start; f <= n.end; ++f)
+                s += g.n(f, k);
+            n.mean = static_cast<float>(s / std::max(1, n.end - n.start + 1));
+            for (int f = std::max(0, n.start - 2); f <= std::min(T - 1, n.start + 2); ++f)
+                n.attack = std::max(n.attack, g.o(f, k));
+            if (n.end - n.start + 1 >= minLen)
+                out.push_back(n);
+        }
+        t = b + 1;
+    }
+}
+
+/** A gliding or widely vibrating note crosses into the next semitone: pieces that hand over without an onset are one note. */
+std::vector<std::vector<Track>> chains(std::vector<Track> tracks, const Params& p, int shortPiece)
+{
+    std::sort(tracks.begin(), tracks.end(), [](const Track& a, const Track& b) { return a.start != b.start ? a.start < b.start : a.key < b.key; });
+    std::vector<std::vector<Track>> out;
+    for (const auto& t : tracks)
+    {
+        int best = -1;
+        for (size_t i = 0; i < out.size(); ++i)
+        {
+            const auto& l = out[i].back();
+            const bool brief = std::min(l.end - l.start, t.end - t.start) < shortPiece;
+            if (std::abs(l.key - t.key) == 1 && std::abs(t.start - l.end) <= 4 && t.attack < p.decodeOnset && brief)
+                best = static_cast<int>(i);
+        }
+        if (best >= 0)
+            out[static_cast<size_t>(best)].push_back(t);
+        else
+            out.push_back({ t });
+    }
+    return out;
+}
+} // namespace
+
+std::vector<Candidate> decodeNotes(const Context& ctx, const NoteEvidence& evidence, std::vector<Candidate>& unsure)
+{
+    const Params& p = ctx.p;
+    const Grid g = onFrames(ctx, evidence);
+    const int minLen = std::max(3, static_cast<int>(std::lround(p.decodeMinSeconds * p.sampleRate / p.hop)));
+    std::vector<Track> tracks;
+    {
+        std::array<std::vector<Track>, 88> byKey;
+        parallelFor(88, [&](int k) { tracksOfKey(g, k, p, p.decodeUnsure, p.decodeUnsure * 0.6f, minLen, byKey[static_cast<size_t>(k)]); });
+        // what the higher threshold keeps are the notes; what only the lower one sees stays a candidate
+        for (int k = 0; k < 88; ++k)
+        {
+            std::vector<Track> sure;
+            tracksOfKey(g, k, p, p.decodeOn, p.decodeKeep, minLen, sure);
+            for (auto& t : byKey[static_cast<size_t>(k)])
+            {
+                const bool covered = std::any_of(sure.begin(), sure.end(), [&](const Track& s) { return s.start <= t.end && s.end >= t.start; });
+                if (!covered)
+                {
+                    t.mean = -t.mean;              // marks it as unsure
+                    tracks.push_back(t);
+                }
+            }
+            tracks.insert(tracks.end(), sure.begin(), sure.end());
+        }
+    }
+    std::vector<Track> sure, maybe;
+    for (const auto& t : tracks)
+        (t.mean >= 0.0f ? sure : maybe).push_back(t);
+    const int shortPiece = static_cast<int>(std::lround(0.18 * p.sampleRate / p.hop));
+    auto notes = chains(std::move(sure), p, shortPiece);
+    const size_t numSure = notes.size();
+    for (const auto& t : maybe)
+        notes.push_back({ t });
+
+    // where in the semitone: the best path through the harmonic-sum landscape near the key
+    const int reach = static_cast<int>(std::lround(110.0f / p.centsStep));
+    const int width = 2 * reach + 1;
+    std::vector<Candidate> found(notes.size());
+    std::vector<std::vector<float>> near(notes.size());
+    auto keyAt = [](const std::vector<Track>& c, int t) {
+        int key = c.front().key;
+        for (const auto& k : c)
+            if (k.start <= t)
+                key = k.key;
+        return key;
+    };
+    auto centre = [&](const std::vector<Track>& c, int t) {
+        return static_cast<int>(std::lround(hzToField(440.0f * std::pow(2.0f, (keyAt(c, t) + 21 - 69) / 12.0f), p)));
+    };
+    std::vector<uint8_t> down(static_cast<size_t>(g.frames) * 88, 0);
+    for (size_t i = 0; i < numSure; ++i)
+        for (const auto& k : notes[i])
+            for (int t = k.start; t <= k.end; ++t)
+                down[static_cast<size_t>(t) * 88 + static_cast<size_t>(k.key)] = 1;
+    auto sounding = [&](int t, int key) { return key >= 0 && key < 88 && down[static_cast<size_t>(t) * 88 + static_cast<size_t>(key)] != 0; };
+    for (size_t i = 0; i < notes.size(); ++i)
+    {
+        auto& n = found[i];
+        n.start = notes[i].front().start;
+        n.end = n.start;
+        double s = 0.0;
+        int frames = 0;
+        for (const auto& k : notes[i])
+        {
+            n.end = std::max(n.end, k.end);
+            s += std::fabs(k.mean) * (k.end - k.start + 1);
+            frames += k.end - k.start + 1;
+        }
+        n.probability = static_cast<float>(s / std::max(1, frames));
+        near[i].assign(static_cast<size_t>(n.length()) * width, 0.0f);
+    }
+    landscape(ctx, [&](int t, const float* row, int lo, int count) {
+        for (size_t i = 0; i < notes.size(); ++i)
+        {
+            const auto& n = found[i];
+            if (t < n.start || t > n.end)
+                continue;
+            const int c = centre(notes[i], t) - reach - lo;
+            // beside a neighbour a semitone away, each keeps to its own half of the gap
+            const int key = keyAt(notes[i], t), half = static_cast<int>(std::lround(45.0f / p.centsStep));
+            const int from = sounding(t, key - 1) ? reach - half : 0, to_ = sounding(t, key + 1) ? reach + half : width - 1;
+            float* to = near[i].data() + static_cast<size_t>(t - n.start) * width;
+            for (int j = 0; j < width; ++j)
+                if (j >= from && j <= to_ && c + j >= 0 && c + j < count)
+                {
+                    const float off = static_cast<float>(j - reach) / static_cast<float>(reach);
+                    to[j] = row[c + j] * (1.0f - 0.6f * off * off);
+                }
+        }
+    });
+    parallelFor(static_cast<int>(notes.size()), [&](int ii) {
+        const size_t i = static_cast<size_t>(ii);
+        auto& n = found[i];
+        const int len = n.length();
+        std::vector<float> score(static_cast<size_t>(width), 0.0f), next(score);
+        std::vector<int8_t> from(static_cast<size_t>(len) * width, 0);
+        int before = centre(notes[i], n.start);
+        for (int f = 0; f < len; ++f)
+        {
+            const int c = centre(notes[i], n.start + f), step = c - before;
+            before = c;
+            const float* row = near[i].data() + static_cast<size_t>(f) * width;
+            const float top = std::max(1e-9f, *std::max_element(row, row + width));
+            for (int j = 0; j < width; ++j)
+            {
+                float best = -1e9f;
+                int arg = 0;
+                for (int d = -3; d <= 3; ++d)
+                {
+                    const int q = j + step + d;
+                    if (q < 0 || q >= width)
+                        continue;
+                    const float v = score[static_cast<size_t>(q)] - 0.12f * static_cast<float>(d * d);
+                    if (v > best)
+                    {
+                        best = v;
+                        arg = d;
+                    }
+                }
+                if (best < -1e8f)
+                    best = score[static_cast<size_t>(std::clamp(j + step, 0, width - 1))] - 1.0f;
+                next[static_cast<size_t>(j)] = best + row[j] / top;
+                from[static_cast<size_t>(f) * width + static_cast<size_t>(j)] = static_cast<int8_t>(arg);
+            }
+            std::swap(score, next);
+        }
+        n.cents.resize(static_cast<size_t>(len));
+        n.strength.resize(static_cast<size_t>(len));
+        int j = static_cast<int>(std::max_element(score.begin(), score.end()) - score.begin());
+        for (int f = len - 1; f >= 0; --f)
+        {
+            const int c = centre(notes[i], n.start + f);
+            n.cents[static_cast<size_t>(f)] = static_cast<float>(c - reach + j);
+            n.strength[static_cast<size_t>(f)] = near[i][static_cast<size_t>(f) * width + static_cast<size_t>(j)];
+            const int step = f > 0 ? c - centre(notes[i], n.start + f - 1) : 0;
+            j = std::clamp(j + step + from[static_cast<size_t>(f) * width + static_cast<size_t>(j)], 0, width - 1);
+        }
+        n.energy = 0.0;
+        for (float v : n.strength)
+            n.energy += static_cast<double>(v);
+    });
+    unsure.assign(std::make_move_iterator(found.begin() + static_cast<std::ptrdiff_t>(numSure)), std::make_move_iterator(found.end()));
+    found.resize(numSure);
+    return found;
+}
+
+} // namespace detail
+} // namespace polyphonic

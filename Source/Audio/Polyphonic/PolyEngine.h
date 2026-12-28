@@ -46,8 +46,12 @@
 namespace polyphonic
 {
 
-/** Candidate search strategy. NeuralGuided is experimental and needs neural evidence. */
-enum class DetectionMode { Harmonic, NeuralGuided };
+/**
+ * How notes are found. Harmonic: harmonic summation and cancellation, a learned filter on top. NeuralGuided: the
+ * same search, steered by neural evidence. Learned: read from evidence with onsets (NoteNet, NoteEvidence::onset),
+ * pitched on the recording. Each falls back to the one before it without the evidence it needs.
+ */
+enum class DetectionMode { Harmonic, NeuralGuided, Learned };
 
 struct Params
 {
@@ -98,6 +102,13 @@ struct Params
     {
         return mode == DetectionMode::NeuralGuided ? guidedActivationThreshold : activationThreshold;
     }
+
+    // ---- notes read from evidence with onsets (DetectionMode::Learned) ----
+    float decodeOn = 0.5f;             // a key sounds once its evidence reaches this,
+    float decodeKeep = 0.3f;           // for as long as it stays above this
+    float decodeOnset = 0.4f;          // onset evidence that starts a note, or a new stroke of one
+    float decodeUnsure = 0.2f;         // kept as a candidate from here
+    float decodeMinSeconds = 0.06f;
 
     // ---- sound model / masks ----
     int nmfIterations = 40;
@@ -215,6 +226,7 @@ struct NoteEvidence
 {
     std::vector<float> frameTimes;     // seconds, ascending
     std::vector<float> note;           // [frames x 88]
+    std::vector<float> onset;          // [frames x 88]: how likely each starts there; empty when not known
     bool empty() const { return frameTimes.empty(); }
 };
 

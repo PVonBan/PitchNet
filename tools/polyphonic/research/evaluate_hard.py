@@ -14,7 +14,7 @@ from evaluate import match_events, matches, sdr
 FS = 44100
 
 
-def one(npz, cli, model, extra, want_sdr):
+def one(npz, cli, model, extra, want_sdr, evidence=None):
     meta = json.load(open(npz[:-4] + '.json'))
     with tempfile.TemporaryDirectory() as tmp:
         wav = f'{tmp}/m.wav'
@@ -22,6 +22,8 @@ def one(npz, cli, model, extra, want_sdr):
             write_float_wav(wav, d['mix'].astype(np.float64), FS)
             stems = d['stems'].astype(np.float64) if want_sdr else None
         cmd = [cli, wav, '--json', f'{tmp}/m.json'] + (['--model', model] if model else []) + extra
+        if evidence:
+            cmd += ['--evidence', f"{evidence}/{meta['name']}.ev"]
         if want_sdr:
             os.makedirs(f'{tmp}/solo')
             cmd += ['--solo-all', f'{tmp}/solo']
@@ -65,11 +67,12 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('corpus'); ap.add_argument('--cli', required=True); ap.add_argument('--model')
     ap.add_argument('--args', default=''); ap.add_argument('--sdr', action='store_true'); ap.add_argument('--out')
+    ap.add_argument('--evidence', help='folder of precomputed evidence (NAME.ev) instead of a model')
     ap.add_argument('--jobs', type=int, default=os.cpu_count())
     a = ap.parse_args()
     files = sorted(glob.glob(f'{a.corpus}/*.npz'))
     with ThreadPoolExecutor(a.jobs) as pool:
-        rows = list(pool.map(lambda f: one(f, a.cli, a.model, shlex.split(a.args), a.sdr), files))
+        rows = list(pool.map(lambda f: one(f, a.cli, a.model, shlex.split(a.args), a.sdr, a.evidence), files))
     order = {k: i for i, k in enumerate(['line', 'triad', 'seventh', 'extended', 'cluster', 'octaves', 'quartal', 'strum', 'harmony', 'band'])}
     rows.sort(key=lambda r: (order.get(r['kind'], 99), r['name']))
     table(rows)
