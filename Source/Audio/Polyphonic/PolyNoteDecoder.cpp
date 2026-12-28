@@ -146,6 +146,61 @@ std::vector<std::vector<Track>> chains(std::vector<Track> tracks, const Params& 
 }
 } // namespace
 
+std::vector<Candidate> unexplained(const Context& ctx, const std::vector<Candidate>& notes, const std::vector<Candidate>& search)
+{
+    const Params& p = ctx.p;
+    const auto& pk = ctx.peaks;
+    const float binHz = static_cast<float>(p.sampleRate / p.fftSize);
+    // the peaks the found notes' partials account for
+    std::vector<uint8_t> claimed(pk.amp.size(), 0);
+    auto each = [&](const Candidate& n, int t, auto&& f) {
+        if (pk.begin(t) == pk.end(t))
+            return;
+        const float f0 = n.f0At(t);
+        for (int h = 1; h <= 40; ++h)
+        {
+            const float fh = static_cast<float>(f0 * h * std::sqrt(1.0 + n.B * h * h));
+            if (fh > p.sampleRate / 2 - 200)
+                return;
+            const int j = pk.nearest(t, fh / binHz);
+            if (std::fabs(pk.fbin[static_cast<size_t>(j)] * binHz - fh) < std::max(1.2f * binHz, 0.012f * fh))
+                f(static_cast<size_t>(j));
+        }
+    };
+    for (const auto& n : notes)
+        for (int t = std::max(0, n.start - 4); t <= std::min(ctx.numFrames - 1, n.end + 8); ++t)
+            each(n, t, [&](size_t j) { claimed[j] = 1; });
+    std::vector<double> loudest(static_cast<size_t>(ctx.numFrames), 0.0);
+    for (int t = 0; t < ctx.numFrames; ++t)
+        for (int j = pk.begin(t); j < pk.end(t); ++j)
+            loudest[static_cast<size_t>(t)] += static_cast<double>(pk.amp[static_cast<size_t>(j)]) * pk.amp[static_cast<size_t>(j)];
+    std::vector<Candidate> out;
+    for (const auto& c : search)
+    {
+        if (c.probability < p.searchAdds)
+            continue;
+        const bool there = std::any_of(notes.begin(), notes.end(), [&](const Candidate& n) {
+            const int overlap = std::min(n.end, c.end) - std::max(n.start, c.start) + 1;
+            return overlap > 0.2 * c.length() && std::fabs(n.midi() - c.midi()) < 1.2f;
+        });
+        if (there)
+            continue;
+        double own = 0.0, open = 0.0, frame = 0.0;
+        for (int t = c.start; t <= c.end; ++t)
+        {
+            each(c, t, [&](size_t j) {
+                const double e = static_cast<double>(pk.amp[j]) * pk.amp[j];
+                own += e;
+                open += claimed[j] ? 0.0 : e;
+            });
+            frame += loudest[static_cast<size_t>(t)];
+        }
+        if (open >= 0.7 * own && open >= p.searchShare * frame)
+            out.push_back(c);
+    }
+    return out;
+}
+
 void joinDoubled(const Context& ctx, std::vector<Candidate>& notes)
 {
     const int minLen = std::max(3, static_cast<int>(std::lround(ctx.p.decodeMinSeconds * ctx.p.sampleRate / ctx.p.hop)));
