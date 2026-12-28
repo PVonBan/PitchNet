@@ -359,7 +359,7 @@ class Across(nn.Module):
         self.n, self.w, self.a = nn.BatchNorm2d(c), nn.Linear(88, 88), nn.Conv2d(c, c, 1)
 
     def forward(self, x):
-        return x + self.a(F.relu(self.w(self.n(x))))
+        return x + self.a(F.relu(self.w(self.n(x).contiguous()).contiguous()))
 
 
 class NoteNet(nn.Module):
@@ -388,7 +388,7 @@ class NoteNet(nn.Module):
             k = int(round(3 * s))
             y = d[:, :, max(k, 0):max(k, 0) + 264 + min(k, 0)] if k <= 45 else d[:, :, k:]
             y = F.pad(y, (max(-k, 0), 264 - max(-k, 0) - y.shape[2]))
-            chans.append(y.reshape(-1, FRAMES, 88, 3).permute(0, 3, 1, 2))      # the semitone's three bins as channels
+            chans.append(y.reshape(-1, FRAMES, 88, 3).permute(0, 3, 1, 2).contiguous())      # the semitone's three bins as channels
         return torch.cat(chans, 1)
 
     def forward(self, x):
@@ -403,7 +403,7 @@ class NoteNet(nn.Module):
     def notes(self, h):
         h = F.relu(self.inp(h) + self.pitch)
         g = self.body(self.down(h))
-        h = self.up(torch.cat([h, g.repeat_interleave(2, 2)], 1))
+        h = self.up(torch.cat([h, torch.stack([g, g], 3).reshape(-1, g.shape[1], FRAMES, 88)], 1))
         return h[:, 0], h[:, 1]
 
 
@@ -474,7 +474,7 @@ def main():
         for g in opt.param_groups: g['lr'] = lr
         net.train()
         with torch.no_grad():
-            h = net.spectra(x[:, :, None])
+            h = net.spectra(x[:, :, None]).contiguous(memory_format=torch.contiguous_format)
         with torch.autocast(dev, dtype=torch.float16 if dev != 'cpu' else torch.bfloat16, enabled=dev != 'cpu'):
             n, s = net.notes(h)
         n, s = n.float(), s.float()
