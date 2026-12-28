@@ -162,6 +162,39 @@ class Material(torch.utils.data.IterableDataset):
             prev = m
         return out, ev
 
+    def drawbars(self, rng, notes, n):
+        """A tonewheel or pipe organ with a random registration: ranks at 16', 5 1/3', 8', 4', 2 2/3', 2', ... of the key,
+        which is what the label says, however strong its neighbours are. Key click, leakage, rotary speaker."""
+        out, ev = np.zeros(n, np.float32), []
+        ranks = np.array([.5, 1.5, 1, 2, 3, 4, 5, 6, 8])
+        lev = np.where(rng.random(9) < .55, rng.uniform(0, 1, 9), 0)
+        lev[2] = max(lev[2], rng.uniform(.3, 1))
+        tones = [(1, 1.)] if rng.random() < .6 else [(h, float(rng.uniform(0, .5)) / h) for h in range(1, 7)]
+        tones[0] = (1, 1.)
+        for m, on, dur, g in notes:
+            a = int(on * SR); k = min(int((dur + .02) * SR), n - a)
+            if k < 800: continue
+            t = np.arange(k) / SR
+            f0 = 440 * 2 ** ((m - 69) / 12)
+            y = np.zeros(k)
+            for q, l in zip(ranks, lev):
+                for h, w in tones:
+                    f = f0 * q * h * 2 ** (rng.normal(0, 1.5) / 1200)
+                    while f > 6200 and q > 1: f /= 2                # foldback
+                    if l > 0 and f < 9500: y += l * w * np.sin(2 * np.pi * f * t + rng.uniform(0, 6.28))
+            at = int(rng.uniform(.001, .03) * SR); re = int(rng.uniform(.004, .05) * SR)
+            y[:at] *= np.linspace(0, 1, at); y[-re:] *= np.linspace(1, 0, re)
+            y = (y * 10 ** (g / 20) * .7 / (np.sqrt(np.mean(y ** 2)) + 1e-9)).astype(np.float32)
+            out[a:a + k] += y
+            ev.append((m, a, y))
+        if rng.random() < .7:                                     # rotary speaker: pitch and level
+            t = np.arange(n) / SR
+            rate, depth = float(rng.choice([rng.uniform(.6, 1.1), rng.uniform(5.5, 7.2)])), rng.uniform(.05, .35)
+            ph = 2 * np.pi * rate * t + rng.uniform(0, 6.28)
+            d = rng.uniform(.1, .45) / 1000 * SR * (1 + np.sin(ph)) + 4
+            out = np.interp(np.arange(n) - d, np.arange(n), out).astype(np.float32) * (1 - depth * .5 * (1 + np.cos(ph))).astype(np.float32)
+        return out, ev
+
     # ---- a scene of several parts
     def scene(self, rng):
         T = self.SECONDS
@@ -224,7 +257,7 @@ class Material(torch.utils.data.IterableDataset):
         onset, weight = np.zeros_like(note), np.ones_like(note)
         mix, events = np.zeros(n, np.float32), []
         for inst, notes, level in parts:
-            y, ev = self.part(rng, inst, notes, n)
+            y, ev = self.drawbars(rng, notes, n) if self.by[inst][0]['family'] == 'organ' and rng.random() < .6 else self.part(rng, inst, notes, n)
             mix += self.effects(rng, y, self.by[inst][0]['family']) * 10 ** (level / 20)
             events += [(m, a, e, 10 ** (level / 20)) for m, a, e in ev]
         if sung:
@@ -479,7 +512,7 @@ def main():
         with torch.no_grad():
             h = net.spectra(x[:, :, None]).contiguous(memory_format=torch.contiguous_format)
         n, s = net.notes(h)                    # (half precision overflowed to NaN on MPS)
-        ln = F.binary_cross_entropy_with_logits(n, y, reduction='none', pos_weight=torch.tensor(2., device=dev))
+        ln = F.binary_cross_entropy_with_logits(n, y, reduction='none', pos_weight=torch.tensor(1.3, device=dev))
         lo = F.binary_cross_entropy_with_logits(s, o, reduction='none', pos_weight=torch.tensor(4., device=dev))
         loss = (ln * w).mean() * 10 + lo.mean() * 10
         opt.zero_grad(); loss.backward()

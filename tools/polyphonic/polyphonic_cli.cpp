@@ -7,6 +7,8 @@
 //     --shares sharenet.onnx             learned shares for the sound model (ONNX Runtime)
 //     --dump-shares STEMS NOTES OUT       ShareNet training data: STEMS holds the notes' own recordings (raw float32, one after
 //                                        another, each as long as the input), NOTES their "midi onset offset" lines
+//     --decode ON,KEEP,ONSET             thresholds of the learned detector (Params::decodeOn ...)
+//     --notes-only                       find the notes, no sound model (quick; for scoring)
 //     --candidates                       also list rejected candidates
 //     --json notes.json                  notes and f0 curves
 //     --edit INDEX:SEMITONES[:GAIN_DB[:mute]]   (repeatable) pitch / gain / mute a note
@@ -119,6 +121,8 @@ int main(int argc, char** argv)
     std::string outPath, jsonPath, evPath, soloPath, soloDir, modelPath, dumpEvidence, dumpFeatures;
     std::string sharesPath, stemsPath, stemNotes, sharesOut;
     int soloIndex = -1;
+    bool notesOnly = false;
+    float decode[3] = {-1.0f, 0.0f, 0.0f};
     bool printCandidates = false;
     bool takeBackground = false;
     bool naturalDecay = true;
@@ -136,6 +140,8 @@ int main(int argc, char** argv)
         if (a == "--out") outPath = next();
         else if (a == "--json") jsonPath = next();
         else if (a == "--evidence") evPath = next();
+        else if (a == "--notes-only") notesOnly = true;
+        else if (a == "--decode") { const auto v = next(); if (std::sscanf(v.c_str(), "%f,%f,%f", &decode[0], &decode[1], &decode[2]) != 3) { std::fprintf(stderr, "--decode ON,KEEP,ONSET\n"); return 2; } }
         else if (a == "--shares") sharesPath = next();
         else if (a == "--dump-shares") { stemsPath = next(); stemNotes = next(); sharesOut = next(); }
         else if (a == "--model") modelPath = next();
@@ -243,6 +249,7 @@ int main(int argc, char** argv)
     params.detectionMode = detectionMode;
     if (activationThreshold >= 0.0f)
         params.activationThreshold = params.guidedActivationThreshold = activationThreshold;
+    if (decode[0] >= 0.0f) { params.decodeOn = decode[0]; params.decodeKeep = decode[1]; params.decodeOnset = decode[2]; }
     params.exportFeatures = !dumpFeatures.empty();
     if (!naturalDecay)
         params.naturalDecaySlopeDb = 0.0f;
@@ -258,7 +265,8 @@ int main(int argc, char** argv)
     if (detectionMode == polyphonic::DetectionMode::NeuralGuided)
         std::fprintf(stderr, "detector: guided%s\n", ev.empty() ? " (harmonic fallback: no neural evidence)" : "");
     const auto t0 = std::chrono::steady_clock::now();
-    const auto A = polyphonic::analyze(mono.data(), static_cast<int>(mono.size()), params, ev.empty() ? nullptr : &ev);
+    const auto A = notesOnly ? polyphonic::detect(mono.data(), static_cast<int>(mono.size()), params, ev.empty() ? nullptr : &ev)
+                             : polyphonic::analyze(mono.data(), static_cast<int>(mono.size()), params, ev.empty() ? nullptr : &ev);
     const auto t1 = std::chrono::steady_clock::now();
     std::fprintf(stderr, "analysis: %.2f s for %.2f s of audio, %zu notes/candidates\n",
                  std::chrono::duration<double>(t1 - t0).count(), in.numSamples() / static_cast<double>(in.sampleRate), A.notes.size());

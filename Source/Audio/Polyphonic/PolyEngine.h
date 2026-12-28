@@ -124,10 +124,10 @@ struct Params
     }
 
     // ---- notes read from evidence with onsets (DetectionMode::Learned) ----
-    float decodeOn = 0.5f;             // a key sounds once its evidence reaches this,
-    float decodeKeep = 0.3f;           // for as long as it stays above this
-    float decodeOnset = 0.4f;          // onset evidence that starts a note, or a new stroke of one
-    float decodeUnsure = 0.2f;         // kept as a candidate from here
+    float decodeOn = 0.75f;            // a key sounds once its evidence reaches this,
+    float decodeKeep = 0.4f;           // for as long as it stays above this
+    float decodeOnset = 0.55f;         // onset evidence that starts a note, or a new stroke of one
+    float decodeUnsure = 0.25f;        // kept as a candidate from here
     float decodeMinSeconds = 0.06f;
 
     // ---- sound model / masks ----
