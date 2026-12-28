@@ -44,6 +44,16 @@ def strums(L, rng, inst, seconds=6.0):
     return notes, on
 
 
+def chords(L, rng, inst, seconds=6.0):
+    from chords import voicing
+    t, notes, on = .3, [], []; lo, hi = max(L.range[inst][0], 40), min(L.range[inst][1], 84)
+    while t < seconds - .9:
+        d = float(rng.choice([.5, .75, 1., 1.5, 2.])); ch = voicing(rng, ['triad', 'seventh', 'extended'][rng.integers(3)], lo + 4, hi - 4); on.append(t); arp = rng.random() < .3
+        for i, m in enumerate(ch): notes.append((m, t + (i * .09 if arp else float(rng.uniform(0, .012))), d - (i * .09 if arp else 0) + .05 if d > .09 * len(ch) + .2 else .3, float(rng.uniform(-6, 0))))
+        t += d
+    return notes, on
+
+
 def play(L, seed, inst, notes, seconds, st):
     x = np.zeros(int(seconds * FS))
     for i, (m, on, dur, g) in enumerate(notes):
@@ -73,10 +83,10 @@ def scores(y, ref, on):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('lib'); ap.add_argument('--run', action='append', default=[]); ap.add_argument('--count', type=int, default=10)
-    ap.add_argument('--keep'); ap.add_argument('--shifts', default='-4,-3,-2,-1,1,2,3,4'); ap.add_argument('--jobs', type=int, default=2); a = ap.parse_args()
-    L = Library(a.lib, 'test'); insts = ['aguitar_shiny', 'eguitar_shiny']; runs = [r.split('=', 1) for r in a.run]; S = [int(s) for s in a.shifts.split(',')]
+    ap.add_argument('--keep'); ap.add_argument('--shifts', default='-4,-3,-2,-1,1,2,3,4'); ap.add_argument('--jobs', type=int, default=2); ap.add_argument('--insts', help='chords on these instead, e.g. piano_kawai,organ_pipe'); ap.add_argument('--no-reference', action='store_true'); a = ap.parse_args()
+    L = Library(a.lib, 'test'); insts = a.insts.split(',') if a.insts else ['aguitar_shiny', 'eguitar_shiny']; runs = [r.split('=', 1) for r in a.run]; S = [int(s) for s in a.shifts.split(',')]
     def job(i):
-        rng = np.random.default_rng([91, i]); inst = insts[i % 2]; notes, on = strums(L, rng, inst); x = play(L, i, inst, notes, 6.0, 0); k = .5 / np.abs(x).max(); out = []
+        rng = np.random.default_rng([91, i]); inst = insts[i % len(insts)]; notes, on = (chords if a.insts else strums)(L, rng, inst); x = play(L, i, inst, notes, 6.0, 0); k = .5 / np.abs(x).max(); out = []
         with tempfile.TemporaryDirectory() as t:
             sf.write(t + '/x.wav', x * k, FS, subtype='FLOAT')
             js = {}
@@ -84,8 +94,9 @@ def main():
                 c = shlex.split(cmd); subprocess.run([c[0], t + '/x.wav', *c[1:], '--json', t + '/n.json'], check=True, capture_output=True); js[n] = [q for q, z in enumerate(json.load(open(t + '/n.json'))['notes']) if z['active']]
             for st in S:
                 ref = play(L, i, inst, notes, 6.0, st) * k; ys = {}
-                import pedalboard
-                ys['rubberband'] = pedalboard.time_stretch((x * k).astype(np.float32), FS, 1.0, float(st), high_quality=True)[0].astype(float)
+                if not a.no_reference:
+                  import pedalboard
+                  ys['rubberband'] = pedalboard.time_stretch((x * k).astype(np.float32), FS, 1.0, float(st), high_quality=True)[0].astype(float)
                 for n, cmd in runs:
                     c = shlex.split(cmd); subprocess.run([c[0], t + '/x.wav', *c[1:], *sum([['--edit', f'{q}:{st}'] for q in js[n]], []), '--take-background', '--out', t + '/y.wav'], check=True, capture_output=True); ys[n] = sf.read(t + '/y.wav')[0]
                 for n, y in ys.items():

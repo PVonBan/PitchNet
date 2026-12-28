@@ -9,6 +9,7 @@
 //                                        another, each as long as the input), NOTES their "midi onset offset" lines
 //     --decode ON,KEEP,ONSET             thresholds of the learned detector (Params::decodeOn ...)
 //     --notes-only                       find the notes, no sound model (quick; for scoring)
+//     --whole NOTES,HZ                    Params::wholeNotes and wholeSplitHz
 //     --candidates                       also list rejected candidates
 //     --json notes.json                  notes and f0 curves
 //     --edit INDEX:SEMITONES[:GAIN_DB[:mute]]   (repeatable) pitch / gain / mute a note
@@ -123,6 +124,8 @@ int main(int argc, char** argv)
     int soloIndex = -1;
     bool notesOnly = false;
     float tail = -1.0f;
+    int whole = -1;
+    double wholeSplit = 0.0;
     float decode[3] = {-1.0f, 0.0f, 0.0f};
     bool printCandidates = false;
     bool takeBackground = false;
@@ -142,6 +145,7 @@ int main(int argc, char** argv)
         else if (a == "--json") jsonPath = next();
         else if (a == "--evidence") evPath = next();
         else if (a == "--notes-only") notesOnly = true;
+        else if (a == "--whole") { const auto v = next(); if (std::sscanf(v.c_str(), "%d,%lf", &whole, &wholeSplit) != 2) return 2; }
         else if (a == "--tail") tail = static_cast<float>(std::atof(next().c_str()));
         else if (a == "--decode") { const auto v = next(); if (std::sscanf(v.c_str(), "%f,%f,%f", &decode[0], &decode[1], &decode[2]) != 3) { std::fprintf(stderr, "--decode ON,KEEP,ONSET\n"); return 2; } }
         else if (a == "--shares") sharesPath = next();
@@ -252,6 +256,7 @@ int main(int argc, char** argv)
     if (activationThreshold >= 0.0f)
         params.activationThreshold = params.guidedActivationThreshold = activationThreshold;
     if (decode[0] >= 0.0f) { params.decodeOn = decode[0]; params.decodeKeep = decode[1]; params.decodeOnset = decode[2]; }
+    if (whole >= 0) { params.wholeNotes = whole; params.wholeSplitHz = wholeSplit; }
     if (tail >= 0.0f) params.tailSeconds = tail;
     params.exportFeatures = !dumpFeatures.empty();
     if (!naturalDecay)
