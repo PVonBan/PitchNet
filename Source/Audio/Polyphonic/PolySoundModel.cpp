@@ -43,6 +43,7 @@ void refineShares(const ShareRefiner& refiner, const std::vector<Candidate>& not
                   const std::vector<int>& first, const std::vector<int>& last, int H, std::vector<float>& shares)
 {
     constexpr int W = SharePatch::kWidth;
+    constexpr float kShareFrom = 0.01f;    // others at this share of the bin: the learned share counts in full
     const int N = static_cast<int>(idx.size());
     // per entry: the whole model magnitude of its note in its cell (neighbouring harmonics can meet there), and of the others
     std::vector<float> self(entries.size()), others(entries.size()), part(entries.size());
@@ -115,7 +116,11 @@ void refineShares(const ShareRefiner& refiner, const std::vector<Candidate>& not
         {
             const size_t i = place(entries[e]);
             if (i != static_cast<size_t>(-1))
-                learned[e] = std::clamp(share[i], 0.0f, 1.0f) * part[e];
+            {
+                // only where another note is there to share with: elsewhere the model's own answer is the better one
+                const float mix = s.mix[i], met = std::clamp(s.others[i] / (kShareFrom * mix + 1e-12f), 0.0f, 1.0f);
+                learned[e] = met * std::clamp(share[i], 0.0f, 1.0f) * part[e] + (1.0f - met) * shares[e];
+            }
         }
     }
     // together never more than the bin holds
