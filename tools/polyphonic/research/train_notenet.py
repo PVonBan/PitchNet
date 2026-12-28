@@ -5,7 +5,7 @@
 
 It replaces Basic Pitch's note posteriorgram as the detector's evidence, on the same 2 s windows and frame grid
 (43,844 samples at 22.05 kHz, 172 frames of 256, 88 semitones from A0). Basic Pitch has 17 thousand weights and hears
-harmonics 1-7; this one has about half a million, two time/frequency resolutions, harmonics up to the 12th and a second
+harmonics 1-7; this one has about 0.7 million, two time/frequency resolutions, harmonics up to the 12th and a second
 of context either way.
 
 The material is made on the fly from recorded single notes (chords.py): chords of every kind, strums, moving
@@ -343,31 +343,42 @@ class LogSpectrum(nn.Module):
 
 
 class Block(nn.Module):
+    """Local detail in pitch and (dilated) time."""
     def __init__(self, c, dil):
         super().__init__()
-        self.t = nn.Conv2d(c, c, (5, 1), padding=(2 * dil, 0), dilation=(dil, 1), groups=c)
-        self.f = nn.Conv2d(c, c, (1, 25), padding=(0, 12), groups=c)
-        self.n = nn.BatchNorm2d(c)
-        self.a, self.b = nn.Conv2d(c, 2 * c, 1), nn.Conv2d(2 * c, c, 1)
+        self.a, self.n, self.b = nn.Conv2d(c, c, 3, padding=(dil, 1), dilation=(dil, 1)), nn.BatchNorm2d(c), nn.Conv2d(c, c, 3, padding=1)
 
     def forward(self, x):
-        return x + self.b(F.gelu(self.a(self.n(self.t(x) + self.f(x)))))
+        return x + self.b(F.relu(self.n(self.a(x))))
+
+
+class Across(nn.Module):
+    """Every pitch hears every other pitch: chords, overtones and undertones of notes elsewhere on the keyboard."""
+    def __init__(self, c):
+        super().__init__()
+        self.n, self.w, self.a = nn.BatchNorm2d(c), nn.Linear(88, 88), nn.Conv2d(c, c, 1)
+
+    def forward(self, x):
+        return x + self.a(F.relu(self.w(self.n(x))))
 
 
 class NoteNet(nn.Module):
     FINE = [-12, 0, 12, 19.02, 24, 27.86, 31.02, 33.69, 36, 38.04, 39.86, 43.02]
     FAST = [0, 12, 19.02, 24, 31.02, 36]
 
-    def __init__(self, c=104, blocks=9):
+    def __init__(self, c=64):
         super().__init__()
         self.fine, self.fast = LogSpectrum(50, 8192), LogSpectrum(17, 2048)
-        n = len(self.FINE) + len(self.FAST)
-        self.inp = nn.Sequential(nn.BatchNorm2d(n), nn.Conv2d(n, 32, (3, 5), padding=(1, 2)), nn.GELU(), nn.BatchNorm2d(32),
-                                 nn.Conv2d(32, 40, (3, 5), padding=(1, 2)), nn.GELU(), nn.BatchNorm2d(40),
-                                 nn.Conv2d(40, c, (1, 3), stride=(1, 3)))
+        n = 3 * (len(self.FINE) + len(self.FAST))
+        self.inp = nn.Sequential(nn.BatchNorm2d(n), nn.Conv2d(n, c, 3, padding=1), nn.ReLU(), nn.BatchNorm2d(c), nn.Conv2d(c, c, 3, padding=1))
         self.pitch = nn.Parameter(torch.zeros(1, c, 1, 88))
-        self.blocks = nn.Sequential(*[Block(c, d) for d in ([1, 2, 4, 8, 1, 2, 4, 8, 1, 2, 4, 8])[:blocks]])
-        self.out = nn.Sequential(nn.BatchNorm2d(c), nn.Conv2d(c, 2, 1))
+        self.down = nn.Conv2d(c, c, (4, 3), stride=(2, 1), padding=(1, 1))      # 172 -> 86 frames (23 ms)
+        body = []
+        for d in (1, 2, 4, 8, 1, 2, 4, 8):
+            body.append(Block(c, d))
+            if d in (2, 8): body.append(Across(c))
+        self.body = nn.Sequential(*body)
+        self.up = nn.Sequential(nn.BatchNorm2d(2 * c), nn.Conv2d(2 * c, 40, 3, padding=1), nn.ReLU(), nn.BatchNorm2d(40), nn.Conv2d(40, 2, (3, 1), padding=(1, 0)))
 
     def stack(self, P, shifts, top):
         d = 10 * torch.log10(P + 1e-10)
@@ -376,15 +387,23 @@ class NoteNet(nn.Module):
         for s in shifts:
             k = int(round(3 * s))
             y = d[:, :, max(k, 0):max(k, 0) + 264 + min(k, 0)] if k <= 45 else d[:, :, k:]
-            chans.append(F.pad(y, (max(-k, 0), 264 - max(-k, 0) - y.shape[2])))
-        return torch.stack(chans, 1)
+            y = F.pad(y, (max(-k, 0), 264 - max(-k, 0) - y.shape[2]))
+            chans.append(y.reshape(-1, FRAMES, 88, 3).permute(0, 3, 1, 2))      # the semitone's three bins as channels
+        return torch.cat(chans, 1)
 
-    def forward(self, x):                                         # [B, WIN, 1]
+    def forward(self, x):
+        return self.notes(self.spectra(x))
+
+    def spectra(self, x):                                         # [B, WIN, 1]
         x = x.transpose(1, 2)
         a, b = self.fine(x), self.fast(x)
         top = torch.clamp(10 * torch.log10(torch.amax(a, (1, 2), keepdim=True) + 1e-10), min=-60)
-        h = torch.cat([self.stack(a, self.FINE, top), self.stack(b, self.FAST, top)], 1)
-        h = self.out(self.blocks(self.inp(h) + self.pitch))
+        return torch.cat([self.stack(a, self.FINE, top), self.stack(b, self.FAST, top)], 1)
+
+    def notes(self, h):
+        h = F.relu(self.inp(h) + self.pitch)
+        g = self.body(self.down(h))
+        h = self.up(torch.cat([h, g.repeat_interleave(2, 2)], 1))
         return h[:, 0], h[:, 1]
 
 
@@ -408,7 +427,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('lib'); ap.add_argument('out')
     ap.add_argument('--minutes', type=float, default=60)
-    ap.add_argument('--batch', type=int, default=48)
+    ap.add_argument('--batch', type=int, default=32)
     ap.add_argument('--workers', type=int, default=10)
     ap.add_argument('--lr', type=float, default=2e-3)
     ap.add_argument('--resume', action='store_true')
@@ -454,7 +473,11 @@ def main():
         lr = a.lr * min(1, (step - step0 + 1) / 500) * (.02 + .98 * .5 * (1 + math.cos(math.pi * frac)))
         for g in opt.param_groups: g['lr'] = lr
         net.train()
-        n, s = net(x[:, :, None])
+        with torch.no_grad():
+            h = net.spectra(x[:, :, None])
+        with torch.autocast(dev, dtype=torch.float16 if dev != 'cpu' else torch.bfloat16, enabled=dev != 'cpu'):
+            n, s = net.notes(h)
+        n, s = n.float(), s.float()
         ln = F.binary_cross_entropy_with_logits(n, y, reduction='none', pos_weight=torch.tensor(2., device=dev))
         lo = F.binary_cross_entropy_with_logits(s, o, reduction='none', pos_weight=torch.tensor(4., device=dev))
         loss = (ln * w).mean() * 10 + lo.mean() * 10
