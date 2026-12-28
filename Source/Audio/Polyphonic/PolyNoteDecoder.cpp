@@ -146,6 +146,103 @@ std::vector<std::vector<Track>> chains(std::vector<Track> tracks, const Params& 
 }
 } // namespace
 
+namespace
+{
+/** f(harmonic, peak) for the peak nearest each of n's partials in frame t, where there is one. */
+template <typename F>
+void partialPeaks(const Context& ctx, const Candidate& n, float f0, int t, int harmonics, F&& f)
+{
+    const auto& pk = ctx.peaks;
+    const float binHz = static_cast<float>(ctx.p.sampleRate / ctx.p.fftSize);
+    if (pk.begin(t) == pk.end(t))
+        return;
+    for (int h = 1; h <= harmonics; ++h)
+    {
+        const float fh = static_cast<float>(f0 * h * std::sqrt(1.0 + n.B * h * h));
+        if (fh > ctx.p.sampleRate / 2 - 200)
+            return;
+        const int j = pk.nearest(t, fh / binHz);
+        if (std::fabs(pk.fbin[static_cast<size_t>(j)] * binHz - fh) < std::max(1.2f * binHz, 0.012f * fh))
+            f(h, static_cast<size_t>(j));
+    }
+}
+} // namespace
+
+void followTails(const Context& ctx, std::vector<Candidate>& notes)
+{
+    const Params& p = ctx.p;
+    const auto& pk = ctx.peaks;
+    const int longest = static_cast<int>(std::lround(p.tailSeconds * p.sampleRate / p.hop));
+    if (longest <= 0 || notes.empty())
+        return;
+    // who has a peak already: the notes as they stand
+    std::vector<int> owner(pk.amp.size(), -1);
+    for (size_t i = 0; i < notes.size(); ++i)
+        for (int t = notes[i].start; t <= std::min(ctx.numFrames - 1, notes[i].end); ++t)
+            partialPeaks(ctx, notes[i], notes[i].f0At(t), t, 24, [&](int, size_t j) { owner[j] = static_cast<int>(i); });
+    for (size_t i = 0; i < notes.size(); ++i)
+    {
+        auto& n = notes[i];
+        // up to the next note of this pitch
+        int stop = std::min(ctx.numFrames - 1, n.end + longest);
+        for (const auto& m : notes)
+            if (m.start > n.start && m.start <= stop && m.end > n.end && std::fabs(m.midi() - n.midi()) < 1.5f)
+                stop = std::min(stop, m.start - 1);
+        double top = 0.0, level = 0.0;
+        for (int t = n.start; t <= n.end; ++t)
+        {
+            double s = 0.0;
+            partialPeaks(ctx, n, n.f0At(t), t, 8, [&](int, size_t j) { s += static_cast<double>(pk.amp[j]) * pk.amp[j]; });
+            top = std::max(top, s);
+            level = t == n.start ? s : 0.8 * level + 0.2 * s;
+        }
+        float f0 = n.f0.back();
+        int last = n.end, quiet = 0;
+        std::vector<float> more;
+        for (int t = n.end + 1; t <= stop && quiet <= 2; ++t)
+        {
+            double all = 0.0, own = 0.0, sumF = 0.0, sumW = 0.0;
+            int free = 0;
+            partialPeaks(ctx, n, f0, t, 8, [&](int h, size_t j) {
+                const double e = static_cast<double>(pk.amp[j]) * pk.amp[j];
+                all += e;
+                if (owner[j] >= 0)
+                    return;
+                own += e;
+                ++free;
+                if (h <= 4)
+                {
+                    sumF += e * pk.fbin[j] * p.sampleRate / p.fftSize / (h * std::sqrt(1.0 + n.B * h * h));
+                    sumW += e;
+                }
+            });
+            // still there, still its own, and not swelling (that would be another note)
+            const bool rings = free >= 2 && own >= 0.3 * all && own >= 1.0e-4 * top && all <= 2.0 * level;
+            if (rings)
+            {
+                if (sumW > 0.0 && std::fabs(1200.0 * std::log2(sumF / sumW / f0)) < 20.0)
+                    f0 = static_cast<float>(0.8 * f0 + 0.2 * sumF / sumW);
+                last = t;
+                quiet = 0;
+                level = std::min(level, 0.8 * level + 0.2 * all);
+            }
+            else
+                ++quiet;
+            more.push_back(f0);
+        }
+        more.resize(static_cast<size_t>(last - n.end));
+        for (float hz : more)
+        {
+            n.f0.push_back(hz);
+            n.cents.push_back(hzToField(hz, p));
+            n.strength.push_back(n.strength.back());
+        }
+        for (int t = n.end + 1; t <= last; ++t)
+            partialPeaks(ctx, n, n.f0[static_cast<size_t>(t - n.start)], t, 24, [&](int, size_t j) { if (owner[j] < 0) owner[j] = static_cast<int>(i); });
+        n.end = last;
+    }
+}
+
 std::vector<Candidate> unexplained(const Context& ctx, const std::vector<Candidate>& notes, const std::vector<Candidate>& search)
 {
     const Params& p = ctx.p;

@@ -122,6 +122,7 @@ int main(int argc, char** argv)
     std::string sharesPath, stemsPath, stemNotes, sharesOut;
     int soloIndex = -1;
     bool notesOnly = false;
+    float tail = -1.0f;
     float search[2] = {-1.0f, 0.0f};
     float decode[3] = {-1.0f, 0.0f, 0.0f};
     bool printCandidates = false;
@@ -142,6 +143,7 @@ int main(int argc, char** argv)
         else if (a == "--json") jsonPath = next();
         else if (a == "--evidence") evPath = next();
         else if (a == "--notes-only") notesOnly = true;
+        else if (a == "--tail") tail = static_cast<float>(std::atof(next().c_str()));
         else if (a == "--search") { const auto v = next(); if (std::sscanf(v.c_str(), "%f,%f", &search[0], &search[1]) != 2) return 2; }
         else if (a == "--decode") { const auto v = next(); if (std::sscanf(v.c_str(), "%f,%f,%f", &decode[0], &decode[1], &decode[2]) != 3) { std::fprintf(stderr, "--decode ON,KEEP,ONSET\n"); return 2; } }
         else if (a == "--shares") sharesPath = next();
@@ -253,6 +255,7 @@ int main(int argc, char** argv)
         params.activationThreshold = params.guidedActivationThreshold = activationThreshold;
     if (decode[0] >= 0.0f) { params.decodeOn = decode[0]; params.decodeKeep = decode[1]; params.decodeOnset = decode[2]; }
     if (search[0] >= 0.0f) { params.searchAdds = search[0]; params.searchShare = search[1]; }
+    if (tail >= 0.0f) params.tailSeconds = tail;
     params.exportFeatures = !dumpFeatures.empty();
     if (!naturalDecay)
         params.naturalDecaySlopeDb = 0.0f;

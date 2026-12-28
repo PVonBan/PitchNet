@@ -129,6 +129,7 @@ struct Params
     float decodeOnset = 0.55f;         // onset evidence that starts a note, or a new stroke of one
     float decodeUnsure = 0.25f;        // kept as a candidate from here
     float decodeMinSeconds = 0.06f;
+    float tailSeconds = 3.0f;          // how long a note may ring on after the evidence has let go of it
     float searchAdds = 0.7f;           // the harmonic search may add a note it is this sure of (over 1: it never does) ...
     float searchShare = 0.15f;         // ... and that explains this much of the sound there on its own
 

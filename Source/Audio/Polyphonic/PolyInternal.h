@@ -196,6 +196,8 @@ void landscape(const Context& ctx, const std::function<void(int, const float*, i
  * the note filter is sure of it, nothing found sounds at its pitch, and most of its energy lies in no found note's partials.
  */
 std::vector<Candidate> unexplained(const Context& ctx, const std::vector<Candidate>& notes, const std::vector<Candidate>& search);
+/** A note rings on after the evidence has let go of it: it ends where its own partials have died away or are another's. */
+void followTails(const Context& ctx, std::vector<Candidate>& notes);
 /** After refinement: one pitch between two keys (a slide, wide vibrato, a take off concert pitch) read as both is one note. */
 void joinDoubled(const Context& ctx, std::vector<Candidate>& notes);
 /** The notes evidence with onsets (NoteEvidence::onset) says are there, and in `unsure` what it only half believes. */

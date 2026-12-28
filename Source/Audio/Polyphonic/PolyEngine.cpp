@@ -111,13 +111,14 @@ bool detectNotes(detail::Context& ctx, const float* mono, int numSamples, const 
             pruneCandidates(ctx, search);
             refineCandidates(ctx, search);
             search = splitReattacks(ctx, search);
-            scoreCandidates(ctx, search, getEvidence(), nullptr);
+            scoreCandidates(ctx, search, nullptr);     // on the sound alone: the evidence has already said no
             auto added = mergeFragments(ctx, unexplained(ctx, active, search));
             active.insert(active.end(), std::make_move_iterator(added.begin()), std::make_move_iterator(added.end()));
             std::stable_sort(active.begin(), active.end(), [](const Candidate& a, const Candidate& b) {
                 return a.start != b.start ? a.start < b.start : a.midi() < b.midi();
             });
         }
+        followTails(ctx, active);
         refineCandidates(ctx, inactive, 35.0f);
         report(0.6f);
     }
