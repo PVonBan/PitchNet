@@ -107,7 +107,7 @@ def main():
             if q['active']:
                 for i, v in enumerate(q['f0']):
                     if q['start'] + i < T: est[q['start'] + i].append(v)
-        tp = fp = tot = octv = 0; cents = []
+        tp = fp = tot = octv = 0; cents = []; hist = {}; lone = 0
         # frames where every sounding line is sure (a line that sounds unsurely would make a right note look wrong)
         lv = [np.array([np.sqrt(np.mean(x[max(0, i * HOP - 1024):i * HOP + 1024] ** 2)) for i in range(T)]) / (np.sqrt(np.mean(x ** 2)) + 1e-9) for x in xs]
         for i in range(T):
@@ -121,15 +121,26 @@ def main():
                 elif any(abs(1200 * np.log2(e / w)) < 10 for e in est[i] for w in truth if abs(1200 * np.log2(w / v)) < 45 and w != v): tot -= 1   # unison lines: one note
             if all(f[i] > 0 or l[i] < .03 for f, l in zip(fs, lv)): 
                 fp += len(left)
+                for e in left:
+                    d = 12 * np.log2(e / np.array(truth)); d = int(round(float(d[np.argmin(np.abs(d))]))); d = max(-13, min(13, d))
+                    hist[d] = hist.get(d, 0) + 1
                 octv += sum(any(abs(abs(1200 * np.log2(e / v)) - s) < 50 for v in truth for s in (1200, 1902, 2400)) for e in left)
         sure = sum(1 for i in range(T) if any(f[i] > 0 for f in fs) and all(f[i] > 0 or l[i] < .03 for f, l in zip(fs, lv)))
-        return name, dict(song=song, names=names, tp=tp, total=tot, extra=fp, extra_octave=octv, sure=sure, cents=float(np.median(cents)) if cents else None)
+        return name, dict(song=song, names=names, tp=tp, total=tot, extra=fp, extra_octave=octv, sure=sure, near=hist, cents=float(np.median(cents)) if cents else None)
     with ThreadPoolExecutor(a.jobs) as pool:
         for name, r in pool.map(score, [(r, s) for s in stacks for r in runs]): res[name].append(r)
     print(f'{len(stacks)} stacks from {len({s[0] for s in stacks})} songs, {np.mean([len(s[1]) for s in stacks]) if stacks else 0:.1f} lines each')
     for n, rs in res.items():
         tp, tot, ex, su, oc = [sum(r[k] for r in rs) for k in ('tp', 'total', 'extra', 'sure', 'extra_octave')]
         print(f'{n:12s} pitch found {tp / max(1, tot):.3f}   extra notes per frame {ex / max(1, su):.3f} (octave/fifth {oc / max(1, su):.3f})   off {np.median([r["cents"] for r in rs if r["cents"] is not None]):.1f} cents')
+    for n, rs in res.items():
+        h = {}
+        for r in rs:
+            for k, v in r['near'].items(): h[k] = h.get(k, 0) + v
+        su = sum(r['sure'] for r in rs)
+        print(f'{n:12s} extra notes by semitones from the nearest line: ' + ' '.join(f'{k:+d}:{h[k] / su:.3f}' for k in sorted(h)))
+        w = sorted(rs, key=lambda r: -r['extra'])[:5]
+        print('     most extra: ' + '; '.join(f"{r['song']} {r['names']} {r['extra'] / max(1, r['sure']):.2f}" for r in w))
     if a.out: json.dump(res, open(a.out, 'w'))
 
 
