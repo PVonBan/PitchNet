@@ -402,7 +402,21 @@ Harmonic is unchanged.
 Material: `research/make_library.py` fetches about 70 instruments (guitars, basses, pianos, organs, winds, strings);
 `research/make_hard_corpus.py` builds the tests: 7ths to 13ths, altered and close chords, octaves, strums, moving
 harmonies, a band, single lines. **No instrument of the test set is in the training.** `research/evaluate_hard.py` scores by
-kind, `research/evaluate_stacks.py` on a musician's own single-line tracks added together. RESULTS_TABLE
+kind, `research/evaluate_stacks.py` on a musician's own single-line tracks added together.
+
+| | Harmonic | Guided |
+|---|---|---|
+| Unheard instruments (3,614 notes): found | 0.750 | 0.926 |
+| right among those reported | 0.899 | 0.916 |
+| F1 | 0.818 | 0.921 |
+| F1 with the start within tolerance | 0.682 | 0.896 |
+| extended chords, F1 | 0.648 | 0.877 |
+| a band playing together, F1 | 0.707 | 0.850 |
+| 47 stacks of a musician's own tracks: right pitches | 0.802 | 0.899 |
+| extra notes per frame | 0.365 | 0.216 |
+
+Weakest: the pipe organ, 0.53 of its notes found. Separation of the notes of `make_hard_corpus.py`'s chords (mean SDR): 7.9 dB
+with the sound model alone, 9.1 dB with ShareNet.
 
 Training: `research/train_notenet.py`, `research/make_shares.py` + `research/train_sharenet.py` (an Apple M5: about three
 hours and one hour).
@@ -410,6 +424,24 @@ hours and one hour).
 **Chord names.** The chord track now recognises 9sus4, 11, 13, maj13, m11, m13, 7b9, 7#9, 7#11, 7b13, maj7#11, add11 and
 their like, each only where every tone it claims really sounds: 71 % of random extended chords are named exactly from
 their true notes, 6 % before; common chords and inversions are unchanged (`research/chord_names.cpp`).
+
+## Chords moved whole: strums up and down, since 2026-12-28
+
+Moving every note of a strum by the same interval needs no separation, and separating the strings anyway dulls the pick:
+each string's attack is rebuilt from its share alone. So where at least three notes sound together (`wholeNotes`) and
+every note of a stretch of strokes has the same plain semitone move (up to 12, no curve, mute, time, stretch or formant
+edit, background included), `PolyWholeShift.cpp` moves the recording itself:
+
+* The stretch is cut at every stroke, and each piece starts afresh, so nothing sounds ahead of a stroke and no attack is
+  smeared by the ringing before it.
+* Two windows share the spectrum. Partials up to about 1 kHz (`wholeSplitHz`) are read with the long window, because in a
+  close voicing they lie 20 Hz apart; the rest with one half as long. The border lies in the quietest gap near 1 kHz, so no
+  partial is cut in two.
+* One note edited otherwise, and its stretch goes note by note again. The rest of the recording is untouched.
+
+Twelve synthetic guitar voicings at +-4 st, partials off by more than 3 dB: 11.5 % with the border at 250 Hz, 2.9 % at 1 kHz.
+The price in the attack is 0.02 to 0.24 dB. `research/evaluate_strums.py` compares recorded acoustic and electric guitars with
+the same strum played at the new pitch.
 
 ## Known limitations
 
