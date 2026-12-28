@@ -144,11 +144,14 @@ class Material(torch.utils.data.IterableDataset):
             f0 = float(np.median(f))
             y = np.zeros(k, np.float32)
             mix = np.clip(t / (t[-1] + 1e-6), 0, 1).astype(np.float32)
+            z = np.exp(1j * (ph % 6.283185307)).astype(np.complex64)
+            zh = np.ones(k, np.complex64)
             for h in range(1, min(45, int(9500 / f0)) + 1):
+                zh = zh * z
                 def lev(v):
                     e = sum(10 ** (-i * 5 / 20) / (1 + ((h * f0 - fc) / (60 + .06 * fc)) ** 2) ** .75 for i, fc in enumerate(v))
                     return (e + .01) * 10 ** (-tilt * math.log2(h) / 20 * .6)
-                y += (lev(v0) * (1 - mix) + lev(v1) * mix) * np.sin((h * ph) % 6.2831853).astype(np.float32)
+                y += (lev(v0) * (1 - mix) + lev(v1) * mix) * zh.imag
             y += rng.uniform(.005, .06) * lfilter([1, -.9], [1], rng.standard_normal(k)).astype(np.float32) * np.abs(y).max()
             at, re = min(k // 2, int(rng.uniform(.01, .08) * SR)), min(k // 2, int(.06 * SR))
             y[:at] *= np.linspace(0, 1, at); y[-re:] *= np.linspace(1, 0, re)
@@ -212,11 +215,11 @@ class Material(torch.utils.data.IterableDataset):
             if rng.random() < .8: parts.append((*melody('bass', 26, 52, .15), float(U(-4, 6))))
             if rng.random() < .5: parts.append((*melody(pick(solo), 52, 92), float(U(-6, 6))))
             if rng.random() < .3: sung = [1]
-        elif r < .90:                                        # several single-line instruments
+        elif r < .87:                                        # several single-line instruments
             for _ in range(int(rng.integers(2, 5))):
                 parts.append((*melody(pick(solo), 36, 90, .2), float(U(-6, 0))))
         else:
-            sung = [1] * int(rng.integers(1, 5))
+            sung = [1] * int(rng.choice([1, 2, 3, 3, 4]))
         note = np.zeros((int(n / HOP) + 4, 88), np.float32)
         onset, weight = np.zeros_like(note), np.ones_like(note)
         mix, events = np.zeros(n, np.float32), []
