@@ -182,7 +182,7 @@ class Material(torch.utils.data.IterableDataset):
                     f = f0 * q * h * 2 ** (rng.normal(0, 1.5) / 1200)
                     while f > 6200 and q > 1: f /= 2                # foldback
                     if l > 0 and f < 9500: y += l * w * np.sin(2 * np.pi * f * t + rng.uniform(0, 6.28))
-            at = int(rng.uniform(.001, .03) * SR); re = int(rng.uniform(.004, .05) * SR)
+            at, re = min(k // 2, int(rng.uniform(.001, .03) * SR)), min(k // 2, int(rng.uniform(.004, .05) * SR))
             y[:at] *= np.linspace(0, 1, at); y[-re:] *= np.linspace(1, 0, re)
             y = (y * 10 ** (g / 20) * .7 / (np.sqrt(np.mean(y ** 2)) + 1e-9)).astype(np.float32)
             out[a:a + k] += y
