@@ -136,7 +136,10 @@ void moveBand(const std::vector<std::vector<float>>& x, int from, int to, const 
 {
     const int H = N / 8, K = N / 2 + 1;
     const size_t numCh = x.size();
-    const int fade = std::max(1, static_cast<int>(rate * 0.0015));
+    // a low partial cut off faster than this clicks: a soft bass note does not cover it
+    const int fade = std::max(1, static_cast<int>(rate * (high ? 0.0015 : 0.015)));
+    // applied before and after: the two pieces of a partial that rings on add up to it
+    auto rise = [&](int i) { return static_cast<float>(std::sin(0.5 * kPi * i / fade)); };
     std::vector<float> window(static_cast<size_t>(N));
     for (int i = 0; i < N; ++i)
         window[static_cast<size_t>(i)] = static_cast<float>(std::pow(std::sin(kPi * i / N), 2.0));
@@ -165,9 +168,9 @@ void moveBand(const std::vector<std::vector<float>>& x, int from, int to, const 
                 return 0.0f;
             float v = x[c][static_cast<size_t>(a + i)];
             if (attack && i < fade)
-                v *= static_cast<float>(i) / fade;
+                v *= rise(i);
             if (i >= len)
-                v *= 1.0f - static_cast<float>(i - len) / fade;
+                v *= rise(fade - (i - len));
             return v;
         };
         auto read = [&](int centre, std::vector<std::vector<Complex>>& to2) {
@@ -279,9 +282,9 @@ void moveBand(const std::vector<std::vector<float>>& x, int from, int to, const 
                         continue;
                     float g = window[static_cast<size_t>(i)] * norm;
                     if (attack && at < fade)                             // nothing ahead of the stroke
-                        g *= static_cast<float>(at) / fade;
+                        g *= rise(at);
                     if (at >= len)
-                        g *= 1.0f - static_cast<float>(at - len) / fade;
+                        g *= rise(fade - (at - len));
                     out[c][static_cast<size_t>(a + at - from)] += buffer[static_cast<size_t>((i + N / 2) % N)] * g;
                 }
             }
@@ -417,7 +420,7 @@ std::vector<WholeSpan> wholeSpans(const Analysis& A, const std::vector<std::vect
             most = std::max(most, all[e].begins.size() + all[e].rings.size());
             w.notes.insert(w.notes.end(), all[e].begins.begin(), all[e].begins.end());
         }
-        if (static_cast<int>(most) >= p.wholeNotes)
+        if (static_cast<int>(most) >= p.wholeNotes || static_cast<int>(w.notes.size()) >= p.wholeRun)
         {
             w.from = edge(all[s]);
             if (e < all.size())

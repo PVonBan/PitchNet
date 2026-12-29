@@ -1477,6 +1477,57 @@ int main()
                     level(up[0], midiToHz(59), 0.5) - level(x, midiToHz(59), 0.5), worst);
     }
 
+    // ---- 21d. a run of single notes (a bass line) moved alike goes as one sound; five notes or one left out do not ----
+    {
+        const int line[] = { 33, 36, 38, 40, 36, 33, 31 };
+        const int n = static_cast<int>(4.0 * kRate);
+        std::vector<float> x(static_cast<size_t>(n), 0.0f);
+        polyphonic::NoteEvidence ev;
+        for (int k = 0; k < 7; ++k)
+            for (int h = 1; h <= 14; ++h)
+                for (int i0 = static_cast<int>((0.3 + 0.5 * k) * kRate), i = i0; i < i0 + static_cast<int>(0.48 * kRate); ++i)
+                {
+                    const double t = (i - i0) / static_cast<double>(kRate), end = std::min(1.0, (0.48 - t) / 0.02);
+                    x[static_cast<size_t>(i)] += static_cast<float>(0.15 * end / h * std::exp(-t * 2.0) * std::sin(2.0 * 3.14159265358979 * h * midiToHz(static_cast<float>(line[k])) * t));
+                }
+        for (int t = 0; t < 345; ++t)
+        {
+            const double sec = t * 256.0 / 22050.0, at = (sec - 0.3) / 0.5;
+            const int k = at < 0.0 ? -1 : static_cast<int>(at);
+            ev.frameTimes.push_back(static_cast<float>(sec));
+            for (int key = 0; key < 88; ++key)
+            {
+                const bool on = k >= 0 && k < 7 && at - k < 0.94 && key + 21 == line[k];
+                ev.note.push_back(on ? 0.95f : 0.02f);
+                ev.onset.push_back(on && at - k < 0.03 ? 0.9f : 0.02f);
+            }
+        }
+        auto pm = params;
+        pm.detectionMode = polyphonic::DetectionMode::Learned;
+        const auto A = polyphonic::analyze(x.data(), n, pm, &ev);
+        std::vector<int> found;
+        for (int i = 0; i < static_cast<int>(A.notes.size()); ++i)
+            if (A.notes[static_cast<size_t>(i)].active)
+                found.push_back(i);
+        std::sort(found.begin(), found.end(), [&](int a, int b) { return A.notes[static_cast<size_t>(a)].startFrame < A.notes[static_cast<size_t>(b)].startFrame; });
+        CHECK(found.size() == 7);
+        auto apart = A;
+        apart.params.wholeRun = 1000;
+        const std::vector<std::vector<float>> in{ x };
+        std::map<int, polyphonic::NoteEdit> all;
+        for (int i : found)
+            all[i].semitones = -4.0f;
+        auto five = all;
+        five.erase(found[5]);
+        five.erase(found[6]);
+        auto gap = all;
+        gap.erase(found[3]);
+        CHECK(polyphonic::render(A, in, all) != polyphonic::render(apart, in, all));
+        CHECK(polyphonic::render(A, in, five) == polyphonic::render(apart, in, five));
+        CHECK(polyphonic::render(A, in, gap) == polyphonic::render(apart, in, gap));
+        std::printf("a line of 7 notes moved as one sound, 5 of them note by note\n");
+    }
+
     // ---- 22. note assignment: restore() takes any active set and rescaled pitches (the
     //          editor's Note Assignment Mode). Notes keep their order, a deactivated note
     //          gets no masks and stays in the recording, a note moved to its octave gets
