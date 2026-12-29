@@ -136,8 +136,7 @@ void moveBand(const std::vector<std::vector<float>>& x, int from, int to, const 
 {
     const int H = N / 8, K = N / 2 + 1;
     const size_t numCh = x.size();
-    // a low partial cut off faster than this clicks: a soft bass note does not cover it
-    const int fade = std::max(1, static_cast<int>(rate * (high ? 0.0015 : 0.015)));
+    const int fade = std::max(1, static_cast<int>(rate * 0.0015));       // longer (3 to 15 ms) dulls real bass attacks
     // applied before and after: the two pieces of a partial that rings on add up to it
     auto rise = [&](int i) { return static_cast<float>(std::sin(0.5 * kPi * i / fade)); };
     std::vector<float> window(static_cast<size_t>(N));

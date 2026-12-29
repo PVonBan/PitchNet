@@ -428,7 +428,8 @@ their true notes, 6 % before; common chords and inversions are unchanged (`resea
 ## Chords moved whole: strums up and down, since 2026-12-28
 
 Moving every note of a strum by the same interval needs no separation, and separating the strings anyway dulls the pick:
-each string's attack is rebuilt from its share alone. So where at least three notes sound together (`wholeNotes`) and
+each string's attack is rebuilt from its share alone. So where at least three notes sound together (`wholeNotes`), or at
+least six follow one another (`wholeRun`, a bass line), and
 every note of a stretch of strokes has the same plain semitone move (up to 12, no curve, mute, time, stretch or formant
 edit, background included), `PolyWholeShift.cpp` moves the recording itself:
 
@@ -438,9 +439,12 @@ edit, background included), `PolyWholeShift.cpp` moves the recording itself:
   close voicing they lie 20 Hz apart; the rest with one half as long. The border lies in the quietest gap near 1 kHz, so no
   partial is cut in two.
 * One note edited otherwise, and its stretch goes note by note again. The rest of the recording is untouched.
+* Short runs of single notes stay note by note: where a moved note meets an unmoved one whose tail still sounds, that is
+  better. A correction of one bass note is such a case.
 
 Twelve synthetic guitar voicings at +-4 st, partials off by more than 3 dB: 11.5 % with the border at 250 Hz, 2.9 % at 1 kHz.
-The price in the attack is 0.02 to 0.24 dB. `research/evaluate_strums.py` compares recorded acoustic and electric guitars with
+The price in the attack is 0.02 to 0.24 dB. On 24 real bass tracks at -4 st the weakest tenth of the attacks went from
+2.3 to 0.8 dB under a perfect shift, and on a recorded electric bass the tone error from 1.9 to 0.3 dB. `research/evaluate_strums.py` compares recorded acoustic and electric guitars with
 the same strum played at the new pitch (+-2 and +-4 st, dB, lower is better; the attack measure bottoms out near -8.8):
 
 | | Rubber Band 3 | note by note | whole |
