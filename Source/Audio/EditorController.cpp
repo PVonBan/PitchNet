@@ -1659,6 +1659,57 @@ void EditorController::analyzeAudioImpl(
         " ms");
   }
 
+  bool combined = false;
+  if (const char *ruleText = std::getenv("PITCHNET_FUSE");
+      ruleText != nullptr && detector == PitchDetectorType::SwiftF0 && !extractedF0.empty())
+  {
+    static RMVPEPitchDetector second;
+    if (!second.isLoaded())
+      second.loadModel(rmvpeModelPath, GPUProvider::CPU, 0);
+    const auto r = second.extractF0(samples, numSamples, audioData.sampleRate);
+    const auto w = swiftF0Model->extractF0(samples, numSamples, audioData.sampleRate, 0.02f);
+    if (!r.empty())
+    {
+      const int rule = std::atoi(ruleText);
+      const auto &s16 = extractedF0;
+      const auto at = [](const std::vector<float> &v, size_t k)
+      { return v[std::min(v.size() - 1, static_cast<size_t>(std::lround(k * 0.01 / SwiftF0PitchDetector::FRAME_TIME)))]; };
+      const auto smooth = [&](size_t k) // S between its frames
+      {
+        const double x = k * 0.01 / SwiftF0PitchDetector::FRAME_TIME;
+        const size_t i = std::min(s16.size() - 1, static_cast<size_t>(x)), j = std::min(s16.size() - 1, i + 1);
+        const float t = static_cast<float>(x - std::floor(x));
+        return s16[i] > 0 && s16[j] > 0 && std::fabs(std::log2(s16[i] / s16[j])) < 0.25f ? s16[i] * std::pow(s16[j] / s16[i], t) : at(s16, k);
+      };
+      const auto near = [](float x, float y) { return x > 0 && y > 0 && std::fabs(12.0f * std::log2(x / y)) < 1.0f; };
+      std::vector<float> out(r.size(), 0.0f);
+      std::vector<char> only(r.size(), 0);
+      for (size_t k = 0; k < r.size(); ++k)
+      {
+        const float s = smooth(k);
+        const bool backed = near(at(w, k), r[k]);
+        if (s > 0 && r[k] > 0)
+          out[k] = rule == 3 ? (near(s, r[k]) ? r[k] : s) : rule == 4 ? (near(s, r[k]) ? s : r[k]) : rule == 5 ? r[k] : s;
+        else if (s > 0)
+          out[k] = s;
+        else if (r[k] > 0 && (rule == 1 || rule == 5 || backed))
+          out[k] = r[k], only[k] = 1;
+      }
+      if (rule == 6) // RMVPE alone may start a note or be one, but not hold one on
+        for (size_t k = 1; k < out.size(); ++k)
+          if (only[k] && out[k - 1] > 0 && !only[k - 1])
+          {
+            size_t e = k;
+            while (e < out.size() && only[e]) ++e;
+            if (e == out.size() || out[e] <= 0)
+              std::fill(out.begin() + static_cast<long>(k), out.begin() + static_cast<long>(e), 0.0f);
+            k = e;
+          }
+      extractedF0 = std::move(out);
+      combined = true;
+    }
+  }
+
   if (shuttingDown.load())
     return;
 
@@ -1794,7 +1845,7 @@ void EditorController::analyzeAudioImpl(
 
     // FCPE/RMVPE: 160-sample hop at 16 kHz (10 ms); SwiftF0: 256 (16 ms).
     const double neuralFrameTime =
-        detector == PitchDetectorType::SwiftF0
+        detector == PitchDetectorType::SwiftF0 && !combined
             ? SwiftF0PitchDetector::FRAME_TIME
             : 160.0 / 16000.0;
 
