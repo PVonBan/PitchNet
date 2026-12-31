@@ -1663,7 +1663,24 @@ void EditorController::analyzeAudioImpl(
   if (const char *ruleText = std::getenv("PITCHNET_FUSE");
       ruleText != nullptr && detector == PitchDetectorType::SwiftF0 && !extractedF0.empty())
   {
+    // 7: SwiftF0 from both ends; 8 and up: SwiftF0 alone, more sensitive (threshold in percent)
+    const int only16 = std::atoi(ruleText);
+    if (only16 == 7)
+    {
+      std::vector<float> back(samples, samples + numSamples);
+      std::reverse(back.begin(), back.end());
+      auto b = swiftF0Model->extractF0(back.data(), numSamples, audioData.sampleRate);
+      std::reverse(b.begin(), b.end());
+      for (size_t k = 0; k < extractedF0.size() && k < b.size(); ++k)
+        if (extractedF0[k] <= 0.0f)
+          extractedF0[k] = b[k];
+    }
+    else if (only16 >= 8)
+      extractedF0 = swiftF0Model->extractF0(samples, numSamples, audioData.sampleRate, only16 / 100.0f,
+                                            SwiftF0PitchDetector::F0_MIN, SwiftF0PitchDetector::F0_MAX, true);
     static RMVPEPitchDetector second;
+    if (only16 < 7)
+    {
     if (!second.isLoaded())
       second.loadModel(rmvpeModelPath, GPUProvider::CPU, 0);
     const auto r = second.extractF0(samples, numSamples, audioData.sampleRate);
@@ -1707,6 +1724,7 @@ void EditorController::analyzeAudioImpl(
           }
       extractedF0 = std::move(out);
       combined = true;
+    }
     }
   }
 
