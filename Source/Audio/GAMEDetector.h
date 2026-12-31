@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <cstdlib>
 #include <vector>
 
 #ifdef HAVE_ONNXRUNTIME
@@ -111,7 +112,7 @@ private:
     static constexpr size_t MIN_CHUNK_SAMPLES = 4410; // 100 ms
     // Samples per encoder frame (sampleRate * timestep = 441 at 44100/0.01)
     int samplesPerEncoderFrame() const { return static_cast<int>(modelSampleRate * timestep); }
-    int maxChunkSamples() const { return MAX_ENCODER_FRAMES * samplesPerEncoderFrame(); }
+    int maxChunkSamples() const { static const int frames = std::getenv("PITCHNET_CHUNK") ? std::atoi(std::getenv("PITCHNET_CHUNK")) : MAX_ENCODER_FRAMES; return frames * samplesPerEncoderFrame(); }
 
     // RMS-based silence detection for chunking
     std::vector<ChunkRange> findSilenceChunks(const std::vector<float> &waveform) const;
