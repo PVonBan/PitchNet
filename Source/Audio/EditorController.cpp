@@ -1637,7 +1637,36 @@ void EditorController::analyzeAudioImpl(
           samples, numSamples, audioData.sampleRate,
           SwiftF0PitchDetector::DEFAULT_THRESHOLD, SwiftF0PitchDetector::F0_MIN,
           SwiftF0PitchDetector::F0_MAX, true, true);
-      SwiftF0PitchDetector::fillGaps(extractedF0, 160.0 / 16000.0, other);
+      const char *way = std::getenv("PITCHNET_WAY");
+      const int w = way != nullptr ? std::atoi(way) : 0;
+      if (w == 0)
+        SwiftF0PitchDetector::fillGaps(extractedF0, 160.0 / 16000.0, other);
+      else
+      {
+        std::vector<float> first(extractedF0.size(), 0.0f);
+        SwiftF0PitchDetector::fillGaps(first, 160.0 / 16000.0, other);
+        // 2, 3: RMVPE's extra frames only within 50 / 35 dB of the loudest 10 ms within half a second
+        const int hop = std::max(1, audioData.sampleRate / 100);
+        std::vector<float> level(first.size(), -200.0f);
+        for (size_t k = 0; k < level.size(); ++k)
+        {
+          double e = 1e-12; const int at = static_cast<int>(k) * hop;
+          for (int i = std::max(0, at - hop); i < std::min(numSamples, at + hop); ++i) e += samples[i] * samples[i];
+          level[k] = static_cast<float>(10.0 * std::log10(e));
+        }
+        for (size_t k = 0; k < first.size(); ++k)
+        {
+          if (first[k] > 0.0f || extractedF0[k] <= 0.0f) continue;
+          if (w >= 2)
+          {
+            float top = -200.0f;
+            for (size_t j = k > 50 ? k - 50 : 0; j < std::min(level.size(), k + 51); ++j) top = std::max(top, level[j]);
+            if (level[k] < top - (w == 2 ? 50.0f : 35.0f)) continue;
+          }
+          first[k] = extractedF0[k];
+        }
+        extractedF0 = std::move(first);
+      }
     }
   }
   else if (detector == PitchDetectorType::FCPE)
