@@ -1034,9 +1034,9 @@ void EditorController::resynthesizeIncrementalAsync(
             LOG("Vocoder render failed on every device; switching synthesis "
                 "engine to PSOLA");
             juce::MessageManager::callAsync(
-                [this, lifetime = std::weak_ptr<bool>(lifetime), projectPtr,
+                [this, alive = std::weak_ptr<int>(aliveToken), lifetime = std::weak_ptr<bool>(lifetime), projectPtr,
                  pending, onComplete, isPluginMode]()
-                {
+                { if (alive.expired()) return;
                   if (lifetime.expired())
                     return;
                   setSynthesisEngineType(SynthesisEngineType::Psola);
@@ -1051,9 +1051,9 @@ void EditorController::resynthesizeIncrementalAsync(
           if (pending->exchange(false))
           {
             juce::MessageManager::callAsync(
-              [this, lifetime = std::weak_ptr<bool>(lifetime), projectPtr,
+              [this, alive = std::weak_ptr<int>(aliveToken), lifetime = std::weak_ptr<bool>(lifetime), projectPtr,
                pending, onComplete, isPluginMode]()
-              {
+              { if (alive.expired()) return;
                 if (!lifetime.expired())
                   resynthesizeIncrementalAsync(*projectPtr, nullptr, onComplete,
                                                *pending, isPluginMode);
@@ -1085,9 +1085,9 @@ void EditorController::resynthesizeIncrementalAsync(
         if (pending->exchange(false))
         {
           juce::MessageManager::callAsync(
-              [this, lifetime = std::weak_ptr<bool>(lifetime), projectPtr,
+              [this, alive = std::weak_ptr<int>(aliveToken), lifetime = std::weak_ptr<bool>(lifetime), projectPtr,
                pending, onComplete, isPluginMode]()
-              {
+              { if (alive.expired()) return;
                 if (!lifetime.expired())
                   resynthesizeIncrementalAsync(*projectPtr, nullptr, onComplete,
                                                *pending, isPluginMode);

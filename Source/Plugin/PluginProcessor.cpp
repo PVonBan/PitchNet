@@ -1559,7 +1559,7 @@ void PitchNetAudioProcessor::startCapturePolyphonicRestore() {
         *pending, std::move(*source), rate, cancel.get());
     if (cancel->load())
       return;
-    juce::MessageManager::callAsync([this, pending, restored, cancel]() {
+    juce::MessageManager::callAsync([this, alive = std::weak_ptr<int>(aliveToken), pending, restored, cancel]() { if (alive.expired()) return;
       if (!cancel->load())
         finishCapturePolyphonicRestore(pending, restored);
     });
@@ -2139,9 +2139,9 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
         juce::Component::SafePointer<juce::Component> renderSafeMain(
             mainComponent ? mainComponent->getComponent() : nullptr);
         juce::MessageManager::callAsync(
-            [this, lifetime = std::weak_ptr<bool>(messageLifetime), renderSafeMain,
+            [this, alive = std::weak_ptr<int>(aliveToken), lifetime = std::weak_ptr<bool>(messageLifetime), renderSafeMain,
              success, renderActiveAraRegion, moreToRender,
-             renderRegionStartSeconds]() {
+             renderRegionStartSeconds]() { if (alive.expired()) return;
               if (lifetime.expired())
                 return; // The host deleted the plug-in meanwhile.
               if (auto *view =
@@ -2181,7 +2181,7 @@ bool PitchNetAudioProcessor::startNextCanvasRender() {
   // Not from inside the finished render's callback: its controller is still
   // completing it.
   juce::MessageManager::callAsync(
-      [this, lifetime = std::weak_ptr<bool>(messageLifetime), next]() {
+      [this, alive = std::weak_ptr<int>(aliveToken), lifetime = std::weak_ptr<bool>(messageLifetime), next]() { if (alive.expired()) return;
         if (!lifetime.expired())
           renderQueuedClip(next.key, next.target);
       });
@@ -3773,7 +3773,7 @@ void PitchNetAudioProcessor::startAraRegionAnalysis(
         if (regionCanvasAnalysisGeneration.load() != analysisGeneration)
           return;
         juce::MessageManager::callAsync(
-            [this, lifetime, analysisGeneration, progress, msg]() {
+            [this, alive = std::weak_ptr<int>(aliveToken), lifetime, analysisGeneration, progress, msg]() { if (alive.expired()) return;
               if (lifetime.expired() ||
                   regionCanvasAnalysisGeneration.load() !=
                       analysisGeneration ||
@@ -4280,7 +4280,7 @@ bool PitchNetAudioProcessor::hydratePolyphonicAraProject(
           cancel.get());
       if (cancel->load())
         return;
-      juce::MessageManager::callAsync([this, regionKey, pending, restored, cancel]() {
+      juce::MessageManager::callAsync([this, alive = std::weak_ptr<int>(aliveToken), regionKey, pending, restored, cancel]() { if (alive.expired()) return;
         if (!cancel->load())
           finishPolyphonicAraRestore(regionKey, pending, restored);
       });

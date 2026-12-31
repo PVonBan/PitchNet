@@ -21,8 +21,9 @@ void PluginTransportController::connectPlayState()
             if (cb && *cb)
             {
                 bool playing = state.isPlaying;
-                juce::MessageManager::callAsync([cb, playing]() {
-                    if (*cb)
+                juce::MessageManager::callAsync([weak = std::weak_ptr(cb), playing]() {
+                    const auto cb = weak.lock(); // empty once the service is gone
+                    if (cb && *cb)
                         (*cb)(playing);
                 });
             }
@@ -36,8 +37,9 @@ void PluginTransportController::connectPosition()
         auto cb = std::atomic_load(&ui->position);
         if (cb && *cb)
         {
-            juce::MessageManager::callAsync([cb, timeInSeconds]() {
-                if (*cb)
+            juce::MessageManager::callAsync([weak = std::weak_ptr(cb), timeInSeconds]() {
+                const auto cb = weak.lock(); // empty once the service is gone
+                if (cb && *cb)
                     (*cb)(timeInSeconds);
             });
         }
@@ -130,8 +132,9 @@ void PluginTransportController::processPendingRequests(juce::AudioPlayHead* play
         auto cb = std::atomic_load(&uiCallbacks->position);
         if (cb && *cb)
         {
-            juce::MessageManager::callAsync([cb, seekPos]() {
-                if (*cb)
+            juce::MessageManager::callAsync([weak = std::weak_ptr(cb), seekPos]() {
+                const auto cb = weak.lock(); // empty once the service is gone
+                if (cb && *cb)
                     (*cb)(seekPos);
             });
         }
