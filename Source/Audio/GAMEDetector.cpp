@@ -376,6 +376,10 @@ std::vector<GAMEDetector::NoteEvent> GAMEDetector::detectNotesWithProgress(
             std::vector<float> chunkWaveform(
                 waveform.begin() + chunk.startSample,
                 waveform.begin() + chunk.endSample);
+            // The encoder refuses less than one of its windows, which a very
+            // short clip or the end of a long one can be.
+            if (chunkWaveform.size() < MIN_CHUNK_SAMPLES)
+                chunkWaveform.resize(MIN_CHUNK_SAMPLES, 0.0f);
 
             double base = 0.05 + static_cast<double>(ci) * progressPerChunk;
             auto chunkNotes = processChunk(chunkWaveform, chunk.startSample,
