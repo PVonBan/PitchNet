@@ -17,7 +17,7 @@ struct PitchNetChord
 {
     double start, end;
     int root, bass;
-    unsigned intervals;
+    unsigned intervals; // (bit 12: a doubtful reading; hosts from before it look at the twelve tones only)
     char name[28]; // "D/F#"
 };
 typedef void (*PitchNetChordsChanged)(void* context, int kind, double from, double to, const PitchNetChord* chords, int count,
@@ -26,6 +26,7 @@ typedef void (*PitchNetChordsChanged)(void* context, int kind, double from, doub
 
 namespace
 {
+constexpr unsigned kDoubtful = 1u << 12;
 PitchNetChordsChanged toHost = nullptr;
 void* hostContext = nullptr;
 
@@ -75,6 +76,7 @@ PITCHNET_EXPORT void pitchnet_chords_set(const PitchNetChord* list, int count)
         span.chord.root = c.root;
         span.chord.bass = c.bass >= 0 && c.bass < 12 ? c.bass : c.root;
         span.chord.intervals = static_cast<std::uint16_t>((c.intervals & 0xFFFu) | 1u);
+        span.unsure = (c.intervals & kDoubtful) != 0;
         span.name.assign(c.name, strnlen(c.name, sizeof(c.name)));
         now.push_back(std::move(span));
     }
@@ -105,7 +107,7 @@ void send(Kind kind, double from, double to, const std::vector<polyphonic::Chord
             continue;
         c.root = span.chord.root;
         c.bass = span.chord.bass < 0 ? span.chord.root : span.chord.bass;
-        c.intervals = span.chord.intervals;
+        c.intervals = span.chord.intervals | (span.unsure && kind != edited ? kDoubtful : 0u);
         std::strncpy(c.name, span.name.c_str(), sizeof(c.name) - 1);
         out.push_back(c);
     }
@@ -143,12 +145,16 @@ std::vector<polyphonic::ChordSpan> withoutOrnaments(std::vector<polyphonic::Chor
         {
             list[i].chord = rest->chord;
             list[i].name = rest->name;
+            list[i].unsure = rest->unsure;
         }
     }
     std::vector<polyphonic::ChordSpan> out;
     for (auto& span : list)
         if (!out.empty() && out.back().chord == span.chord && touching(out.back(), span))
+        {
             out.back().endSeconds = span.endSeconds;
+            out.back().unsure = out.back().unsure && span.unsure;
+        }
         else
             out.push_back(std::move(span));
     return out;
