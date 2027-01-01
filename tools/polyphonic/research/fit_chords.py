@@ -1,0 +1,265 @@
+"""Fits the chord reader (PolyChords.cpp): how strongly a chord's root, third, fifth, seventh and extensions sound in real playing, and how strongly what
+is not in the chord does, each as struck in the chord's own time and as ringing on from before it. Learned on GuitarSet's tuning takes only
+(evaluate_guitarset.py says which), with random chords from known notes beside them so that it does not become a guitar's reader.
+
+  python fit_chords.py --data GUITARSET --work WORK [--search]"""
+import argparse, collections, itertools, json, sys
+from multiprocessing import Pool
+from pathlib import Path
+
+import numpy as np
+
+import evaluate_guitarset as gs
+
+QUALITIES = [[0, 4, 7], [0, 3, 7], [0, 4, 7, 10], [0, 4, 7, 11], [0, 3, 7, 10], [0, 3, 6], [0, 3, 6, 10], [0, 3, 6, 9], [0, 4, 8], [0, 5, 7], [0, 2, 7], [0, 5, 7, 10],
+             [0, 4, 7, 9], [0, 3, 7, 9], [0, 7], [0, 2, 4, 7], [0, 2, 3, 7], [0, 2, 4, 7, 10], [0, 2, 4, 7, 11], [0, 2, 3, 7, 10], [0, 3, 7, 11], [0, 2, 4, 7, 9],
+             [0, 4, 8, 10], [0, 2, 3, 7, 9], [0, 4, 6, 10], [0, 4, 8, 11], [0, 1, 4, 7, 10], [0, 3, 4, 7, 10], [0, 4, 6, 7, 10], [0, 4, 7, 8, 10], [0, 2, 5, 7, 10],
+             [0, 2, 4, 5, 7, 10], [0, 3, 5, 7, 10], [0, 2, 3, 5, 7, 10], [0, 4, 7, 9, 10], [0, 2, 4, 7, 9, 10], [0, 2, 3, 7, 9, 10], [0, 2, 3, 5, 7, 9, 10],
+             [0, 4, 7, 9, 11], [0, 2, 4, 7, 9, 11], [0, 4, 6, 7, 11], [0, 2, 4, 6, 7, 11], [0, 4, 5, 7], [0, 3, 5, 7]]
+ROOT, THIRD, FIFTH, SEVENTH, EXT, OUT = range(6)
+STRUCK = np.array([0, .03, .08, .16, .3, .5, .75])      # bins of a pitch class's struck level against the strongest (0 alone is its own bin)
+HELD = np.array([0, .05, .2])                           # ... of what rings on
+NS, NH = len(STRUCK) + 1, len(HELD) + 1
+LONGEST = 16
+
+
+def roles(tones):
+    r = [OUT] * 12
+    for i in tones:
+        r[i] = EXT
+    r[0] = ROOT
+    for i in (3, 4):
+        if i in tones and not (i == 3 and 4 in tones):
+            r[i] = THIRD
+    for i in ((7,) if 7 in tones else (6,) if 6 in tones else (8,)):
+        if i in tones:
+            r[i] = FIFTH
+    for i in ((10, 11) if 10 in tones or 11 in tones else (9,)):
+        if i in tones:
+            r[i] = SEVENTH
+    return r
+
+
+ROLES = np.array([roles(q) for q in QUALITIES])          # quality, interval
+
+
+def read(path):
+    return [tuple(map(float, x.split())) for x in open(path)]
+
+
+def slices(notes, step, origin):
+    """Beats (twice as long when faster than 0.3 s) and, per beat, what each note gives: (onset beat, pitch class, midi, weight)."""
+    while step < .3:
+        step *= 2
+    first, last = min(n[0] for n in notes), max(n[1] for n in notes)
+    k0, k1 = int(np.floor((first - origin) / step)), int(np.ceil((last - origin) / step))
+    edges = origin + step * np.arange(k0, k1 + 1)
+    peak = max(n[3] for n in notes)
+    out = [[] for _ in range(k1 - k0)]
+    for a, b, midi, level in notes:
+        own = int(np.clip(np.searchsorted(edges, a + .1, 'right') - 1, 0, len(out) - 1))     # (struck just before a beat: that beat's)
+        w = (level / peak) ** .8 / (1 + max(0, midi - 72) / 12)
+        for s in range(int(np.clip(np.searchsorted(edges, a, 'right') - 1, 0, len(out) - 1)), len(out)):
+            if edges[s] >= b:
+                break
+            lo, hi = max(a, edges[s]), min(b, edges[s + 1])
+            if hi > lo:
+                mid = (lo + hi) / 2 - a
+                out[max(s, own)].append((own, int(round(midi)) % 12, midi, w * (hi - lo) * (.4 + .6 * np.exp(-mid / 1.5))))
+    return edges, out
+
+
+def segment(out, a, longest):
+    """For the segments a..a+L-1 (L = 1..longest): bins (L, 12) of struck and held, the bass's pitch class, and how much sounds."""
+    struck, held, low = np.zeros(12), np.zeros(12), collections.defaultdict(float)
+    for s in range(a, min(len(out), a + longest)):
+        for own, pc, midi, w in out[s]:
+            if own >= a:
+                struck[pc] += w
+                low[round(midi)] += w
+            else:
+                held[pc] += w
+                low[round(midi)] += .3 * w
+        top = max(struck.max(), .5 * held.max())
+        if top <= 0:
+            yield s, None, None, -1, 0
+            continue
+        ks = np.where(struck > 0, 1 + np.searchsorted(STRUCK[1:], struck / top, 'right'), 0)
+        kh = np.where(held > 0, 1 + np.searchsorted(HELD[1:], held / top, 'right'), 0)
+        big = max(low.values())
+        bass = min(m for m, w in low.items() if w >= .15 * big) % 12
+        yield s, ks, kh, bass, struck.sum() + held.sum()
+
+
+def random_takes(rng, count):
+    """Random progressions from true notes, as chord_names.cpp plays them: not a guitar's voicings."""
+    for _ in range(count):
+        notes, ref, t = [], [], 0.0
+        melody, inverted = rng.random() < .4, rng.random() < .4
+        for _ in range(12):
+            q = QUALITIES[int(rng.choice(len(QUALITIES), p=RANDOM_P))]
+            root, d = int(rng.integers(12)), float(rng.choice([1, 1, 1.5, 2, 2]))
+            no5 = len(q) >= 5 and rng.random() < .35
+            low = int(rng.choice(q[1:])) if inverted and rng.random() < .6 else 0
+            for i in q:
+                if i == 7 and no5 and low != 7:
+                    continue
+                if rng.random() < .04:
+                    continue
+                midi = (36 if i == low else 48) + (root + i) % 12 + (12 if i != low and rng.random() < .4 else 0)
+                a = t + rng.uniform(0, .03)
+                ring = rng.uniform(.8, 1.1) if rng.random() < .7 else rng.uniform(1.1, 1.8)
+                notes.append((a, t + d * ring, midi, 10 ** (rng.uniform(-10, 0) / 20)))
+                if rng.random() < .3 and d > 1:
+                    notes.append((a + d / 2, t + d, midi, 10 ** (rng.uniform(-10, 0) / 20)))
+            if melody:
+                m = t
+                while m < t + d:
+                    e = .25 * rng.integers(1, 3)
+                    notes.append((m, m + e * .95, 72 + int(rng.choice([0, 2, 4, 5, 7, 9, 11])), rng.uniform(.3, .9)))
+                    m += e
+            ref.append((t, t + d, (root, (root + low) % 12, frozenset(q))))
+            t += d
+        yield notes, ref, (.5, 0.0)
+
+
+RANDOM_P = np.array([8, 7, 6, 5, 6, 2, 2, 1.5, 1, 2, 2, 1.5, 2, 1.5, 3, 2, 1.5, 2, 2, 2, 1] + [.7] * (len(QUALITIES) - 21))
+RANDOM_P /= RANDOM_P.sum()
+
+
+def nearest(c):
+    """The quality whose tones are the annotated chord's (a fifth may differ), or None."""
+    want = set(c[2])
+    for k, q in enumerate(QUALITIES):
+        if set(q) == want or set(q) | {7} == want | {7} and 6 not in want and 8 not in want:
+            return k
+    return None
+
+
+def learn(data, weight):
+    """Tables of log probabilities: level[role, struck bin, held bin], bass[role]; and how often each quality is played."""
+    level, bass = np.full((6, NS, NH), .5), np.full(6, 1.0)
+    for (notes, ref, g), wt in zip(data, weight):
+        edges, out = slices(notes, *g)
+        for s, e, c in ref:
+            if c is None:
+                continue
+            a = int(np.clip(np.round((s - edges[0]) / (edges[1] - edges[0])), 0, len(out) - 1))
+            b = int(np.clip(np.round((e - edges[0]) / (edges[1] - edges[0])), a + 1, len(out)))
+            r = np.array(roles(c[2]))[(np.arange(12) - c[0]) % 12]
+            for last, ks, kh, low, _ in segment(out, a, b - a):
+                pass
+            if ks is None:
+                continue
+            np.add.at(level, (r, ks, kh), wt)
+            bass[r[low]] += wt
+    level /= level.sum((1, 2), keepdims=True)
+    # (chances: a chord tone in the bass is one of several)
+    return np.log(level), np.log(bass / bass.sum())
+
+
+def chords(notes, g, model, w):
+    """The best segmentation into chords: each segment's log likelihood, a prior per quality, a cost per chord."""
+    level, bass = model
+    edges, out = slices(notes, *g)
+    T, Q = len(out), len(QUALITIES)
+    total = np.array([sum(x[3] for x in s) for s in out])
+    quiet = .02 * np.quantile(total[total > 0], .9)
+    inv = (np.arange(12)[None] - np.arange(12)[:, None]) % 12          # root, pc -> interval
+    R = ROLES[:, inv]                                                   # quality, root, pc -> role
+    prior = -w['size'] * np.array([len(q) for q in QUALITIES]) - w['rare'] * (np.arange(Q) >= 23) - w['plain'] * (np.arange(Q) >= 2)
+    best, back = np.full(T + 1, -1e18), [None] * (T + 1)
+    best[0] = 0
+    for a in range(T):
+        if total[a] <= quiet:
+            if best[a] > best[a + 1]:
+                best[a + 1], back[a + 1] = best[a], (a, None)
+            continue
+        for s, ks, kh, low, amount in segment(out, a, LONGEST):
+            if ks is None or total[s] <= quiet:
+                break
+            P = level[:, ks, kh]                                        # role, pc
+            e = P[R, np.arange(12)].sum(-1) + w['bass'] * bass[R[:, :, low]] + prior[:, None]
+            k = int(e.argmax())
+            L = s - a + 1
+            v = best[a] + (e.flat[k]) * L ** w['grow'] - w['cost'] - (w['odd'] if L % 2 else 0)
+            if v > best[s + 1]:
+                best[s + 1], back[s + 1] = v, (a, (k % 12, int(low), frozenset(QUALITIES[k // 12])))
+    spans, t = [], T
+    while t > 0:
+        a, c = back[t]
+        if c is not None:
+            # a bass that is no chord tone is named by its chord alone
+            spans.append((edges[a], edges[t], (c[0], c[1] if (c[1] - c[0]) % 12 in c[2] else c[0], c[2])))
+        t = a
+    return spans[::-1]
+
+
+START = dict(size=.5, rare=1.0, plain=.3, bass=1.0, cost=2.0, grow=.5, odd=0.0)
+POOL = {}
+
+
+def one(job):
+    key, i, w = job
+    notes, ref, g = POOL[key][i]
+    return gs.score_chords(ref, chords(notes, g, POOL['model'], w))
+
+
+def measure(pool, keys, w):
+    res = {}
+    jobs = [(k, i, w) for k in keys for i in range(len(POOL[k]))]
+    got = pool.map(one, jobs, chunksize=2)
+    for k in keys:
+        res[k] = gs.line(sum((g for g, j in zip(got, jobs) if j[0] == k), collections.Counter()))
+    return res
+
+
+def show(name, res):
+    print(name)
+    for k, v in res.items():
+        print(f'   {k:14s}', '  '.join(f'{m} {100 * x:5.1f}' for m, x in v.items()), flush=True)
+
+
+if __name__ == '__main__':
+    p = argparse.ArgumentParser()
+    p.add_argument('--data', required=True)
+    p.add_argument('--work', required=True)
+    p.add_argument('--search', action='store_true')
+    a = p.parse_args()
+    names = gs.takes(a.data, 'comp')
+    info = {n: gs.annotations(a.data, n) for n in names}
+    for n in names:
+        ref = [(s, e, gs.parse(v)) for s, e, v in info[n][1][1]]
+        which = gs.split_of(n)
+        g = gs.grid(info[n][2])
+        POOL.setdefault('heard ' + which, []).append((read(Path(a.work, 'notes-mic', n + '.txt')), ref, g))
+        POOL.setdefault('true ' + which, []).append((read(Path(a.work, 'truth', n + '.txt')), ref, g))
+    POOL['random'] = list(random_takes(np.random.default_rng(1), 60))
+    fit = POOL['heard tune'] + POOL['true tune'] + list(random_takes(np.random.default_rng(2), 150))
+    POOL['model'] = learn(fit, [1.0] * len(POOL['heard tune']) + [.5] * len(POOL['true tune']) + [.5] * 150)
+    w = dict(START)
+    with Pool() as pool:
+        res = measure(pool, ['heard tune', 'true tune', 'random'], w)
+        show('start', res)
+        goal = lambda r: sum(c * (r[k]['root'] + r[k]['triad'] + 2 * r[k]['full'] + .5 * r[k]['bass'] + .5 * r[k]['change'])
+                             for k, c in (('heard tune', 1), ('true tune', .5), ('random', .5)))
+        if a.search:
+            best = goal(res)
+            steps = dict(size=[.25, .5, .5], rare=[.5, 1], plain=[.3, .6], bass=[.3, .6], cost=[1, 2, 3], grow=[.15, .3], odd=[.5, 1, 2])
+            for turn in range(3):
+                moved = False
+                for k in w:
+                    for d in steps[k]:
+                        for sign in (1, -1):
+                            t = dict(w, **{k: w[k] + sign * d / (1 + turn * .7)})
+                            if t['grow'] < 0 or t['odd'] < 0 or t['bass'] < 0:
+                                continue
+                            r = measure(pool, ['heard tune', 'true tune', 'random'], t)
+                            if goal(r) > best + 1e-4:
+                                best, w, res, moved = goal(r), t, r, True
+                print(turn, round(best, 4), {k: round(v, 3) for k, v in w.items()}, flush=True)
+                if not moved:
+                    break
+            show('tuned', res)
+    json.dump(dict(w=w, level=POOL['model'][0].tolist(), bass=POOL['model'][1].tolist()), open(Path(a.work, 'chords-fit.json'), 'w'))
+    print('level, struck bins (held summed), per role, %'); print(np.round(100 * np.exp(POOL['model'][0]).sum(2)).astype(int)); print('bass', np.round(np.exp(POOL['model'][1]), 3))
