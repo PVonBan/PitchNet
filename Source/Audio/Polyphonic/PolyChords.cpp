@@ -32,6 +32,8 @@ constexpr double kSilentShare = 0.02;    // a slice this far below the take's ty
 constexpr double kNoneSingle = 0.83;     // no chord, for a slice with one pitch class, in chord changes: a passing melody
                                          // note continues a chord, a lone line has none
 
+constexpr double kFreeCost = 1.0;         // a change without a beat grid, against one on it
+
 std::uint16_t mask(std::initializer_list<int> intervals)
 {
     std::uint16_t m = 0;
@@ -467,7 +469,7 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const C
     const size_t T = slices.size();
     const size_t numChords = templates().size() * 12, none = numChords, numStates = numChords + 1;
     const bool grid = options.beatSeconds > 0.0 && std::isfinite(options.beatSeconds);
-    const double cost = chordModel::kCost * options.changeCost;
+    const double cost = chordModel::kCost * options.changeCost * (grid ? 1.0 : kFreeCost);
     const double sliceWidth = (edges.back() - edges.front()) / static_cast<double>(T);
     // Chords change on the bar's strong beats more than between them (4 beats to a bar only: measured on nothing else).
     const int beatsPerSlice = grid ? static_cast<int>(std::lround(sliceWidth / options.beatSeconds)) : 0;
