@@ -59,7 +59,7 @@ def slices(notes, step, origin):
     out = [[] for _ in range(k1 - k0)]
     for a, b, midi, level in notes:
         own = int(np.clip(np.searchsorted(edges, a + .1, 'right') - 1, 0, len(out) - 1))     # (struck just before a beat: that beat's)
-        high = 1 if midi < 71.5 else 3 * (1 + max(0, midi - 72) / 12)
+        high = 1 if midi < 71.5 else (1 + 2 * min(1, max(0, 1.5 - (b - a)))) * (1 + max(0, midi - 72) / 12)
         w, v = (level / peak) ** SHAPE['power'] / high, (level / peak) ** SHAPE['heldpower'] / high
         for s in range(int(np.clip(np.searchsorted(edges, a, 'right') - 1, 0, len(out) - 1)), len(out)):
             if edges[s] >= b:
@@ -200,6 +200,25 @@ R = ROLES[:, INV]                                                      # quality
 SIZE = np.array([len(q) for q in QUALITIES])
 
 
+DIATONIC = np.array([[(pc - k) % 12 in (0, 2, 4, 5, 7, 9, 11) for pc in range(12)] for k in range(12)])
+TONES = np.array([[[(pc - r) % 12 in q for pc in range(12)] for r in range(12)] for q in QUALITIES])     # quality, root, pc
+
+
+def outside(out):
+    """Tones of each chord outside the take's key, as far as the take keeps to one: (quality, root)."""
+    sound = np.zeros(12)
+    for s in out:
+        for _, pc, _, w, v in s:
+            sound[pc] += v
+    sound /= sound.sum() + 1e-9
+    inside = DIATONIC @ sound
+    k = int(inside.argmax())
+    sure = np.clip((inside[k] - .8) / .15, 0, 1)
+    cost = np.where(DIATONIC[k], 0, 1.0)
+    cost[(k + 8) % 12] = .5                     # the relative minor's leading tone: its dominant is at home
+    return sure * (TONES * cost).sum(-1)
+
+
 def scores(table, seg, w, kind):
     _, ks, kh, low, _ = seg
     level, bass = table
@@ -214,11 +233,12 @@ def chords(notes, g, model, w):
     total = np.array([sum(x[4] for x in s) for s in out])
     quiet = .02 * np.quantile(total[total > 0], .9)
     N = len(QUALITIES) * 12
+    far = outside(out)
     path, back, score = np.full(T, -1), np.zeros((T, N), int), np.zeros(N)
     k0 = int(round((edges[0] - g[1]) / (edges[1] - edges[0])))         # beats from a downbeat
     for t in range(T):
         seg = next(segment(out, t, 1))
-        e = np.zeros(N) if total[t] <= quiet or seg[1] is None else scores(model['beat'], seg, w, '1').ravel()
+        e = np.zeros(N) if total[t] <= quiet or seg[1] is None else (scores(model['beat'], seg, w, '1') - w['key1'] * far).ravel()
         top = int(score.argmax())
         change = score[top] - w['cost'] - (w['off'] if (k0 + t) % 2 else w['half'] if (k0 + t) % 4 else 0)
         stay = score >= change
@@ -234,7 +254,7 @@ def chords(notes, g, model, w):
     def whole(a, b):
         for seg in segment(out, a, b - a):
             pass
-        s = scores(model['whole'], seg, w, '2')
+        s = scores(model['whole'], seg, w, '2') - w['key2'] * far
         i = int(s.argmax())
         return s.flat[i], (i % 12, int(seg[3]), frozenset(QUALITIES[i // 12]))
     named = [(a, b, *whole(a, b)) for a, b in runs]
@@ -249,7 +269,7 @@ def chords(notes, g, model, w):
     return [(edges[a], edges[b], (c[0], c[1] if (c[1] - c[0]) % 12 in c[2] else c[0], c[2])) for a, b, _, c in named]
 
 
-START = dict(size1=.5, size2=.5, rare1=1.0, rare2=1.0, plain1=.3, plain2=.3, bass1=1.0, bass2=1.0, cost=6.0, half=0.0, off=0.0)
+START = dict(size1=.5, size2=.5, rare1=1.0, rare2=1.0, plain1=.3, plain2=.3, bass1=1.0, bass2=1.0, cost=6.0, half=0.0, off=0.0, key1=0.0, key2=0.0)
 MOST_OFF = 6.0
 NAMED = [('common', COMMON, False, 0.0), ('melody', COMMON, True, 0.0), ('rare', RARE, False, 0.0), ('wrong', COMMON, False, .1)]
 FLOOR = {('random', 'root'): 0.878, ('random', 'triad'): 0.856, ('random', 'full'): 0.741, ('random', 'exact'): 0.712, ('random', 'change'): 0.931, ('common', 'root'): 0.997, ('common', 'triad'): 0.998, ('common', 'full'): 0.982, ('common', 'exact'): 0.977, ('common', 'change'): 0.988, ('melody', 'root'): 0.951, ('melody', 'triad'): 0.957, ('melody', 'full'): 0.807, ('melody', 'exact'): 0.803, ('melody', 'change'): 0.913, ('rare', 'root'): 0.906, ('rare', 'triad'): 0.922, ('rare', 'full'): 0.866, ('rare', 'exact'): 0.866, ('rare', 'change'): 0.998, ('wrong', 'root'): 0.884, ('wrong', 'triad'): 0.831, ('wrong', 'full'): 0.734, ('wrong', 'exact'): 0.729, ('wrong', 'change'): 0.981}          # what the reader before this one gets on these: not to fall below
@@ -300,6 +320,7 @@ if __name__ == '__main__':
     p.add_argument('--work', required=True)
     p.add_argument('--search', action='store_true')
     p.add_argument('--random', type=float, default=.5, help='weight of the random chords in the tables')
+    p.add_argument('--sweep', action='store_true', help='the key, at several weights')
     p.add_argument('--held', action='store_true')
     a = p.parse_args()
     names = gs.takes(a.data, 'comp')
@@ -323,9 +344,15 @@ if __name__ == '__main__':
         goal = lambda r: sum(c * (r[k]['root'] + r[k]['triad'] + r[k]['full'] + r[k]['exact'] + .5 * r[k]['bass'] + .5 * r[k]['change'])
                              for k, c in (('heard tune', 1), ('true tune', .5), ('random', .5))) \
             - sum(8 * max(0, floor - r[s][k]) for (s, k), floor in FLOOR.items())
+        if a.sweep:
+            w = dict(START, **{k: v for k, v in json.load(open(Path(a.work, 'chords-fit.json')))['w'].items()})
+            for k1, k2 in itertools.product((0, .2, .5, 1), (0, .3, .8, 1.5)):
+                r = measure(pool, ['heard tune', 'true tune', 'common', 'rare'], dict(w, key1=k1, key2=k2))
+                print(k1, k2, '  '.join(f"{k}: " + ' '.join(f'{100 * r[k][m]:.1f}' for m in ('root', 'triad', 'full', 'exact', 'change')) for k in r), flush=True)
+            sys.exit()
         if a.search:
             best = goal(res)
-            steps = dict(size1=[.2, .4], size2=[.2, .5], rare1=[.3, .7], rare2=[.3, .7], plain1=[.2, .5], plain2=[.2, .5], bass1=[.4], bass2=[.3, .6], cost=[1.5, 4], half=[1, 3], off=[1, 3])
+            steps = dict(size1=[.2, .4], size2=[.2, .5], rare1=[.3, .7], rare2=[.3, .7], plain1=[.2, .5], plain2=[.2, .5], bass1=[.4], bass2=[.3, .6], cost=[1.5, 4], half=[1, 3], off=[1, 3], key1=[.3], key2=[.3])
             order = np.random.default_rng(3)
             for turn in range(6):
                 moved = False
@@ -340,7 +367,7 @@ if __name__ == '__main__':
                     for d in steps[k]:
                         for sign in (1, -1):
                             t = dict(w, **{k: w[k] + sign * d / (1 + turn * .7)})
-                            if min(t[x] for x in ('bass1', 'bass2', 'cost', 'half', 'off')) < 0 or t['off'] > MOST_OFF:
+                            if min(t[x] for x in ('bass1', 'bass2', 'cost', 'half', 'off', 'key1', 'key2')) < 0 or t['off'] > MOST_OFF:
                                 continue
                             r = measure(pool, SEARCH, t)
                             if goal(r) > best + 1e-4:

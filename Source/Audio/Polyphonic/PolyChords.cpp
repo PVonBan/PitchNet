@@ -23,7 +23,9 @@ constexpr double kRecentShare = 0.6;     // a note's weight falls to 1 - this sh
 constexpr double kRecentSeconds = 1.5;   // ... over this time: what is struck now outweighs what still rings
 constexpr double kOwnChordLead = 0.1;    // a note struck this soon before a beat or a chord belongs to it
 constexpr float kMelodyMidi = 72.0f;     // from C5 up, notes weigh less (a melody's passing notes are not the harmony) ...
-constexpr double kMelodyLess = 3.0;      // ... a third, and less the higher
+constexpr double kMelodyLess = 3.0;      // ... a third, and less the higher; but a long one is a chord's top note:
+constexpr double kMelodyShort = 0.5;     // from this length (seconds) up it weighs more again,
+constexpr double kMelodyLong = 1.5;      // and from this one like any other
 constexpr double kHeldBass = 0.3;        // a bass that only rings on weighs this much
 constexpr double kBassShare = 0.15;      // the lowest note above this share of the strongest is the bass
 constexpr double kMinGridSlice = 0.3;    // a faster beat is read two beats at a time
@@ -32,7 +34,7 @@ constexpr double kSilentShare = 0.02;    // a slice this far below the take's ty
 constexpr double kNoneSingle = 0.83;     // no chord, for a slice with one pitch class, in chord changes: a passing melody
                                          // note continues a chord, a lone line has none
 
-constexpr double kFreeCost = 1.0;         // a change without a beat grid, against one on it
+constexpr double kFreeCost = 1.6;         // a change without a beat grid, against one on it
 
 std::uint16_t mask(std::initializer_list<int> intervals)
 {
@@ -189,7 +191,8 @@ Slices share(const std::vector<ChordNote>& notes, const std::vector<double>& edg
     {
         if (!usable(n))
             continue;
-        const double high = n.midi < kMelodyMidi - 0.5f ? 1.0 : kMelodyLess * (1.0 + std::max(0.0, static_cast<double>(n.midi - kMelodyMidi)) / 12.0);
+        const double brief = std::clamp((kMelodyLong - (n.endSeconds - n.startSeconds)) / (kMelodyLong - kMelodyShort), 0.0, 1.0);
+        const double high = n.midi < kMelodyMidi - 0.5f ? 1.0 : (1.0 + (kMelodyLess - 1.0) * brief) * (1.0 + std::max(0.0, static_cast<double>(n.midi - kMelodyMidi)) / 12.0);
         Share shareOf;
         shareOf.own = sliceAt(n.startSeconds + kOwnChordLead);
         shareOf.pc = pitchClassOf(n.midi);
