@@ -71,11 +71,10 @@ def pack_real(data, lib):
 
 class Material(torch.utils.data.IterableDataset):
     SECONDS = 6.4
-    more_band = 0.                                                # of the scenes, turned from chords alone into a band
     ORGANS = 7                                                    # of about 24 chord parts
 
-    def __init__(self, lib, seed, real=0.):
-        self.lib, self.seed, self.real = lib, seed, real
+    def __init__(self, lib, seed, real=0., more_band=0.):       # more_band: of the scenes, turned from chords alone into a band
+        self.lib, self.seed, self.real, self.more_band = lib, seed, real, more_band
 
     def setup(self):
         self.x = np.memmap(f'{self.lib}/train22k.i16', np.int16, 'r')
@@ -645,7 +644,6 @@ def main():
             z = Exported(net)(x)
         print('exported', os.path.getsize(a.export) // 1024, 'kB, differs by', float(np.abs(y[0] - z[0].numpy()).max()))
         return
-    Material.more_band = a.more_band
     pack(a.lib)
     share = a.real_share if a.real else 0.
     if a.real: pack_real(a.real, a.lib)
@@ -661,7 +659,7 @@ def main():
     if a.resume and os.path.exists(ck):
         c = torch.load(ck, map_location=dev)
         net.load_state_dict(c['net']); ema = c['ema']; opt.load_state_dict(c['opt']); step0 = c['step']
-    make = lambda seed, workers: torch.utils.data.DataLoader(Material(a.lib, seed, share), batch_size=a.batch, num_workers=workers,
+    make = lambda seed, workers: torch.utils.data.DataLoader(Material(a.lib, seed, share, a.more_band), batch_size=a.batch, num_workers=workers,
                                                              prefetch_factor=4 if workers else None, persistent_workers=bool(workers))
     test = Material(a.lib, 987654); test.setup()
     it, held = iter(torch.utils.data.DataLoader(Material(a.lib, 987654), batch_size=a.batch)), []
