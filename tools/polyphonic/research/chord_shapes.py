@@ -14,7 +14,7 @@ for folder in ('truth', 'notes-mic'):
         _, ch, beats = gs.annotations(a.data, n)
         SETS.setdefault(folder, []).append((n[:2], (fc.read(Path(a.work, folder, n + '.txt')), [(s, e, gs.parse(v)) for s, e, v in ch[1]], gs.grid(beats))))
 RANDOM = list(fc.random_takes(np.random.default_rng(2), 80))
-W = dict(fc.START, size2=.8, plain=.8, bass2=.7)
+W = dict(fc.START, size2=.8, plain2=.8, bass2=.7)
 
 
 def named(model, take):

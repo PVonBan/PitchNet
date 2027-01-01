@@ -169,7 +169,7 @@ SIZE = np.array([len(q) for q in QUALITIES])
 def scores(table, seg, w, kind):
     _, ks, kh, low, _ = seg
     level, bass = table
-    prior = -w['size' + kind] * SIZE - w['rare'] * (np.arange(len(QUALITIES)) >= 23) - w['plain'] * (np.arange(len(QUALITIES)) >= 2)
+    prior = -w['size' + kind] * SIZE - w['rare' + kind] * (np.arange(len(QUALITIES)) >= 23) - w['plain' + kind] * (np.arange(len(QUALITIES)) >= 2)
     return level[:, ks, kh][R, np.arange(12)].sum(-1) + w['bass' + kind] * bass[R[:, :, low]] + prior[:, None]
 
 
@@ -215,7 +215,8 @@ def chords(notes, g, model, w):
     return [(edges[a], edges[b], (c[0], c[1] if (c[1] - c[0]) % 12 in c[2] else c[0], c[2])) for a, b, _, c in named]
 
 
-START = dict(size1=.5, size2=.5, rare=1.0, plain=.3, bass1=1.0, bass2=1.0, cost=6.0, half=0.0, off=0.0)
+START = dict(size1=.5, size2=.5, rare1=1.0, rare2=1.0, plain1=.3, plain2=.3, bass1=1.0, bass2=1.0, cost=6.0, half=0.0, off=0.0)
+FLOOR = dict(root=.90, triad=.875, full=.79, bass=.93, change=.945)     # the reader before this one, on the same random chords: not to fall below
 POOL = {}
 
 
@@ -245,6 +246,7 @@ if __name__ == '__main__':
     p.add_argument('--data', required=True)
     p.add_argument('--work', required=True)
     p.add_argument('--search', action='store_true')
+    p.add_argument('--random', type=float, default=.5, help='weight of the random chords in the tables')
     p.add_argument('--held', action='store_true')
     a = p.parse_args()
     names = gs.takes(a.data, 'comp')
@@ -256,19 +258,20 @@ if __name__ == '__main__':
         POOL.setdefault('heard ' + which, []).append((read(Path(a.work, 'notes-mic', n + '.txt')), ref, g))
         POOL.setdefault('true ' + which, []).append((read(Path(a.work, 'truth', n + '.txt')), ref, g))
     POOL['random'] = list(random_takes(np.random.default_rng(1), 60))
-    fit = POOL['heard tune'] + POOL['true tune'] + list(random_takes(np.random.default_rng(2), 150))
-    weight = [1.0] * len(POOL['heard tune']) + [.5] * len(POOL['true tune']) + [.5] * 150
+    fit = POOL['heard tune'] + POOL['true tune'] + list(random_takes(np.random.default_rng(2), 400))
+    weight = [1.0] * len(POOL['heard tune']) + [.5] * len(POOL['true tune']) + [a.random] * 400
     POOL['model'] = dict(beat=learn(fit, weight, True), whole=learn(fit, weight, False))
     w = dict(START)
     with Pool(20) as pool:
         res = measure(pool, ['heard tune', 'true tune', 'random'], w)
         show('start', res)
         goal = lambda r: sum(c * (r[k]['root'] + r[k]['triad'] + 2 * r[k]['full'] + .5 * r[k]['bass'] + .5 * r[k]['change'])
-                             for k, c in (('heard tune', 1), ('true tune', .5), ('random', .5)))
+                             for k, c in (('heard tune', 1), ('true tune', .5), ('random', .5))) \
+            - sum(15 * max(0, floor - r['random'][k]) for k, floor in FLOOR.items())
         if a.search:
             best = goal(res)
-            steps = dict(size1=[.4], size2=[.25, .5], rare=[.7], plain=[.5], bass1=[.4], bass2=[.3, .6], cost=[1.5, 4], half=[1, 3], off=[1, 3])
-            for turn in range(3):
+            steps = dict(size1=[.2, .4], size2=[.2, .5], rare1=[.3, .7], rare2=[.3, .7], plain1=[.2, .5], plain2=[.2, .5], bass1=[.4], bass2=[.3, .6], cost=[1.5, 4], half=[1, 3], off=[1, 3])
+            for turn in range(5):
                 moved = False
                 for k in w:
                     for d in steps[k]:
