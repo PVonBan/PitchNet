@@ -270,6 +270,9 @@ public:
   // audio when available; otherwise the region remains source-backed. Edit
   // data remains archived. serialize returns false if no project is cached for
   // regionKey.
+  // Hands a clip's sound as it is now to the host, where it was changed without
+  // a render (levels).
+  void publishAraProjectAudio(PitchNetAudioModification &modification);
   bool serializeAraRegionProject(const juce::String &regionKey,
                                  juce::MemoryBlock &out) const;
   // Offer the region's current notes to the ARA host (kARAContentTypeNotes):

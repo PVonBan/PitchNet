@@ -52,6 +52,9 @@ private:
 
     // When another track's notes start, or its recording's attacks, plus `offset`.
     std::vector<double> hitsOfAraTrack(const juce::String &trackKey, double offset);
+    bool addTrackTargets(PitchNetDocumentController &pitchDocController,
+                         juce::ARARegionSequence *sequence, bool joined,
+                         std::vector<TrackPitchMacroTarget> &targets);
 
 #if JucePlugin_Enable_ARA
     bool syncInitialARASelectionFromHost();
@@ -135,6 +138,9 @@ private:
     // Tracks pinned in the track list (session-local keys). Their notes are
     // drawn on the canvas. Never contains the active track.
     std::set<juce::String> pinnedTrackKeys;
+    // Tracks edited together with the active one (never the active one).
+    std::set<juce::String> joinedTrackKeys;
+    juce::String lastActiveTrackKey;
     int regionListRefreshCountdown = 0;
 #endif
     bool lunaSoftwareRendererApplied = false;

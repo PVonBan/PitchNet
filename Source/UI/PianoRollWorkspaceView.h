@@ -27,6 +27,7 @@ public:
   void showPitchCenterPopup(); // vocal notes and polyphonic takes
   void showTimeQuantizePopup();
   void showLevelingPopup();
+  void showMatchToLeadPopup(); // the ticked tracks, to the active one
   void showNoteShapePopup();
   std::function<std::vector<TrackPitchMacroTarget>()> getTrackPitchMacroTargets;
   std::function<std::vector<QuantizeReference>()> getQuantizeReferences;

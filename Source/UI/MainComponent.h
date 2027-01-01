@@ -243,6 +243,10 @@ public:
       std::function<void(const juce::String &, bool)> callback) override {
     trackListPanel.onTrackPinChanged = std::move(callback);
   }
+  void setOnTrackJoinChanged(
+      std::function<void(const juce::String &, bool)> callback) override {
+    trackListPanel.onTrackJoinChanged = std::move(callback);
+  }
   bool getUseDawTrackColour() const override {
     return trackListPanel.getUseDawTrackColour();
   }

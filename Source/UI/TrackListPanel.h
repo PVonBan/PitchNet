@@ -30,6 +30,7 @@ class TrackListPanel : public juce::Component,
 {
 public:
     TrackListPanel();
+    ~TrackListPanel() override { matchButton.setLookAndFeel(nullptr); }
 
     void setTracks(const std::vector<MainViewTrackEntry>& tracks,
                    const juce::String& activeKey);
@@ -53,6 +54,14 @@ public:
     /** Fired with a track key and the new state when a pin is toggled. */
     std::function<void(const juce::String&, bool)> onTrackPinChanged;
 
+    /** Fired with a track key and the new state when its tick changes: the track
+        is edited together with the active one, or no longer. */
+    std::function<void(const juce::String&, bool)> onTrackJoinChanged;
+
+    /** While a track is ticked: whether the others follow the active track's moves, and the match to it. */
+    std::function<void(bool)> onOthersFollowChanged;
+    std::function<void()> onMatchToLead;
+
     /** Fired when the user flips the "Use DAW Track Color" switch. */
     std::function<void(bool)> onUseDawTrackColourChanged;
 
@@ -65,6 +74,8 @@ public:
     static constexpr int switchRowHeight = 34; // fits a two-line label
     static constexpr int switchWidth = 40;    // the toggle's switch area
     static constexpr int switchLabelX = 35;   // label start, from the content edge
+    static constexpr int tickWidth = 20;      // the "edit together" tick, left of the name
+    static constexpr int matchButtonHeight = 26;
     static constexpr int pinButtonWidth = 20;
     static constexpr int pinButtonHeight = 24;
     static constexpr int pinRightInset = 8;  // pin button -> row's right edge
@@ -73,6 +84,9 @@ private:
     /** Index of the row under a point, or -1 (gaps between rows count as none). */
     int rowAt(juce::Point<int> position) const;
     int rowsHeight() const;
+    bool anyJoined() const;
+    int togetherHeight() const; // the follow switch and the match button, while a track is ticked
+    juce::Rectangle<int> followLabelBounds() const;
     juce::Rectangle<int> switchRowBounds() const;
     juce::Rectangle<int> switchLabelBounds() const;
     juce::Colour colourFor(const MainViewTrackEntry& track) const;
@@ -90,6 +104,9 @@ private:
     StyledToggleButton useDawColourToggle;
     juce::Image pinImage;
     std::vector<std::unique_ptr<ToggleButton>> pinButtons; // one per row
+    std::vector<std::unique_ptr<juce::ToggleButton>> ticks; // one per row
+    StyledToggleButton followToggle;
+    juce::TextButton matchButton;
 
     LocalisationWatcher languageWatcher{[this] { refreshLocalisedText(); }};
 

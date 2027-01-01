@@ -48,6 +48,7 @@ struct MainViewTrackEntry {
   juce::Colour colour;        // the DAW's colour; only valid if hasHostColour
   bool hasHostColour = false; // false when the DAW sent no colour via ARA
   bool pinned = false;        // notes drawn on the canvas; never the active track
+  bool joined = false;        // edited together with the active track; never the active one
 };
 
 /** One clip (ARA playback region) on a track that has PitchNet, for commands
@@ -103,6 +104,8 @@ public:
   virtual bool restoreProjectJson(const juce::String &json) = 0;
   virtual bool restoreProjectSnapshot(const Project &project) = 0;
   virtual void refreshMidiReference() {}
+  // A track is to be edited together with the active one, or no longer.
+  virtual void setOnTrackJoinChanged(std::function<void(const juce::String &, bool)>) {}
   virtual void setStatusMessage(const juce::String &message) = 0;
   virtual void showAnalysisProgress(double progress) = 0;
   virtual void hideAnalysisProgress() = 0;

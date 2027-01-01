@@ -2178,6 +2178,33 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
       pendingRerun, true);
 }
 
+void PitchNetAudioProcessor::publishAraProjectAudio(
+    PitchNetAudioModification &modification) {
+#if JucePlugin_Enable_ARA
+  std::uint64_t revision = 0;
+  bool fromCanvas = false;
+  const auto *project = getAraProjectForPreview(&modification, revision, fromCanvas);
+  if (project == nullptr || project->isPolyphonic())
+    return;
+  const auto &audio = project->getAudioData();
+  if (audio.waveform.getNumSamples() <= 0)
+    return;
+  if (projectHasRegionEdits(*project))
+    modification.setProcessedAudio(audio.waveform,
+                                   audio.sampleRate > 0 ? audio.sampleRate : hostSampleRate, 0);
+  else
+    clearProcessedRegionAudio(&modification);
+  if (auto it = araRegions.find(pitchnetModificationKey(modification)); it != araRegions.end())
+    ++it->second.revision;
+  modification.notifyContentChanged(juce::ARAContentUpdateScopes::samplesAreAffected(), true);
+  for (auto *region : modification.getPlaybackRegions())
+    if (region != nullptr)
+      region->notifyContentChanged(juce::ARAContentUpdateScopes::samplesAreAffected(), true);
+#else
+  juce::ignoreUnused(modification);
+#endif
+}
+
 bool PitchNetAudioProcessor::startNextCanvasRender() {
   const auto next = canvasRenders.finish();
   if (next.key.isEmpty())

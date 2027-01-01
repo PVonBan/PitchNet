@@ -28,6 +28,7 @@
 #include "PianoRoll/ScrollZoomController.h"
 #include "Buttons.h"
 #include "RegionPreview.h"
+#include "../Utils/CorrectionMacros.h"
 
 #include <memory>
 #include <optional>
@@ -697,7 +698,37 @@ private:
     Note* note;
     Project* owner;
     float midi, finalMidi;
+    bool follows = false; // goes along with the lead
   };
+  // Several tracks edited together (PianoRollTracks.cpp).
+  struct TrackNoteState {
+    float midi = 0.0f;
+    int start = 0, end = 0;
+    static TrackNoteState of(const Note& note) { return {note.getMidiNote(), note.getStartFrame(), note.getEndFrame()}; }
+  };
+  struct TrackNoteEdit {
+    NoteRef note;
+    Project* owner;
+    TrackNoteState before, after;
+  };
+  static bool hasJoinedTargets(const std::vector<TrackPitchMacroTarget>& targets);
+  std::vector<TrackPitchMacroTarget> joinedEditTargets() const; // empty unless another track is ticked
+  void addFollowers(const std::vector<TrackPitchMacroTarget>& targets, std::vector<TrackGestureNote>& notes) const;
+  float followingMidi(float midi, float by) const;
+  void commitTrackEdits(std::vector<TrackNoteEdit> edits, const std::vector<TrackPitchMacroTarget>& targets,
+                        const juce::String& name);
+  bool nudgeTracksTogether(float semitones);
+  bool quantizeTracksTogether(float amount, const TimeGrid& grid);
+  bool levelTracksTogether(float quietUp, float loudDown);
+  std::vector<TrackNoteEdit> matchedToLead(const std::vector<TrackPitchMacroTarget>& targets, float tuning, float timing) const;
+  static std::vector<Note*> notesInOrder(Project& owner);
+  static std::vector<CorrectionMacros::Span> timingSpans(const Project& owner, const std::vector<Note*>& notes, bool selectedOnly);
+  std::vector<NoteTimingState> quantizedTiming(Project& owner, bool selectedOnly, double toCanvas, float amount,
+                                               const TimeGrid& grid) const;
+  static std::vector<float> leveledVolumes(const Project& owner, const std::vector<Note*>& notes,
+                                           const std::vector<float>& before, float quietUp, float loudDown);
+  std::optional<float> trackGestureSnap; // the pitch of the note held, for the drag's snapping
+  bool othersFollow = false;
   bool trackGestureActive = false, trackBoxSelecting = false;
   juce::Point<float> trackGestureStart, trackGestureEnd;
   std::vector<TrackPitchMacroTarget> trackGestureTargets;
@@ -821,6 +852,14 @@ public:
   void updateTrackGesture(const juce::MouseEvent&);
   void finishTrackGesture();
   void beginInactiveMacroPreview(const std::vector<TrackPitchMacroTarget>& targets);
+  // Moving a note of the active track takes what the other ticked tracks sing with it along.
+  void setOthersFollow(bool follow) { othersFollow = follow; }
+  bool getOthersFollow() const { return othersFollow; }
+  // The ticked tracks' notes drawn to the active track's tuning and timing (0..100 %).
+  void previewMatchToLead(float tuning, float timing);
+  void finishMatchToLead(bool accepted, float tuning, float timing);
+  void selectAllTogether();  // every note of the ticked tracks too
+  void refreshJoinedNotes(); // their drawing, from the notes themselves
 
 private:
   // Mouse drag throttling

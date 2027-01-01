@@ -32,7 +32,12 @@ struct MainViewRegionPreview {
   // notes only (no waveform, pitch curve, boundaries or overview), with the
   // inactive-region body plus an outline in outlineColour; never clickable.
   bool pinned = false;
+  // A pinned track that is edited together with the active one: its notes are
+  // selected, moved and corrected with the active track's.
+  bool joined = false;
   juce::Colour outlineColour;
+  // Whether the pointer, the keys and the macros reach its notes.
+  bool editable() const { return !pinned || joined; }
   // False when the region has not been analysed yet: only its range is known.
   bool hasContent = false;
 
@@ -91,4 +96,8 @@ struct TrackPitchMacroTarget {
   std::function<bool()> isValid;
   std::function<void(bool)> onChanged; // false: visual preview; true: render
   std::function<void()> onCommit; // persist settings without another render
+  // A clip of another track that is edited together with the active one.
+  bool joined = false;
+  double hostOffsetSeconds = 0.0; // host time of the project's zero
+  std::function<void()> onAudioChanged; // its sound was changed in place (levels)
 };

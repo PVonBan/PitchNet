@@ -981,6 +981,9 @@ MainComponent::MainComponent(bool enableAudioDevice)
       onTrackColourModeChanged();
   };
 
+  trackListPanel.onOthersFollowChanged = [this](bool follow) { pianoRoll.setOthersFollow(follow); };
+  trackListPanel.onMatchToLead = [this] { pianoRollView.showMatchToLeadPopup(); };
+
   // Configure toolbar for plugin mode
   if (isPluginMode())
     toolbar.setPluginMode(true);
@@ -6496,6 +6499,7 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
     else if (auto *project = getProject())
     {
       project->selectAllNotes();
+      pianoRoll.selectAllTogether();
       pianoRoll.repaint();
       if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
         AccessibilityUI::ScreenReaderAnnouncer::announce(

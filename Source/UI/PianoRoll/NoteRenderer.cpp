@@ -537,7 +537,7 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
       noFill.reset();
       if (outlineColour.has_value() && !bodyShape.isEmpty())
       {
-        g.setColour(outlineColour->withMultipliedAlpha(0.5f));
+        g.setColour(outlineColour->withMultipliedAlpha(outlineFill));
         g.fillPath(bodyShape);
         g.setColour(*outlineColour);
         g.strokePath(bodyShape, juce::PathStrokeType(1.0f));
