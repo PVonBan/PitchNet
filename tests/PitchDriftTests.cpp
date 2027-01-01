@@ -45,6 +45,17 @@ int main() {
     const auto held = scalePitchDrift(sungNote, 0);
     assert(held.front() < -0.65f && held.back() < -0.35f);
     for (size_t i = 24; i < 36; ++i) assert(std::abs(held[i]) < 0.04f);
+    // ... in full, however long the slide is (0.1 to 0.3 s), in its own shape,
+    // with the note's middle as well in tune.
+    for (int length : {9, 17, 26}) {
+        std::vector<float> scooped(120, 0.3f);
+        for (int i = 0; i < length; ++i) {
+            scooped[static_cast<size_t>(i)] -= 1.2f * (1.0f - float(i) / length);
+            scooped[scooped.size() - 1 - static_cast<size_t>(i)] -= 0.9f * (1.0f - float(i) / length);
+        }
+        const auto kept = scalePitchDrift(scooped, 0);
+        for (size_t i = 0; i < kept.size(); ++i) assert(std::abs(kept[i] - (scooped[i] - 0.3f)) < 0.05f);
+    }
     const auto composed = applyAllTransformations(curve, 0, 0, 1, 0, 0, {}, 0);
     assert(composed == flat);
     const auto zeroVibrato = applyAllTransformations(curve, 0, 0, 0, 0, 0, {}, 0);

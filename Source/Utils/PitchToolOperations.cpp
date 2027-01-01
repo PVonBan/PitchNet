@@ -102,51 +102,89 @@ std::vector<float> smoothBoundary(const std::vector<float>& deltaPitch,
   return result;
 }
 
+namespace {
+// How many frames the slide at the start of a note lasts (at its end: the curve
+// turned round): until the pitch gets to where the note then stays. A slide that
+// doesn't arrive in 0.35 s is no slide but a note that wanders, and only its
+// first 0.12 s count.
+int slideLength(const std::vector<float>& curve) {
+  const int n = static_cast<int>(curve.size());
+  const double perSecond = static_cast<double>(SAMPLE_RATE) / HOP_SIZE;
+  const auto frames = [&](double seconds) { return static_cast<int>(std::lround(seconds * perSecond)); };
+  const int longest = std::min(frames(0.35), (2 * n) / 5);
+  if (longest < 2)
+    return 0;
+  const auto away = [&](int i, float place) { // over 35 ms: not the small trembling
+    float sum = 0.0f;
+    int count = 0;
+    for (int j = std::max(0, i - 1); j <= std::min(n - 1, i + 1); ++j, ++count)
+      sum += curve[static_cast<size_t>(j)];
+    return sum / static_cast<float>(count) - place;
+  };
+  // Where it stays is read from the third of a second after the slide, whose
+  // end is found from where it stays: a few rounds, each from the one before.
+  int length = std::min(frames(0.12), n / 4);
+  for (int round = 0; round < 4; ++round) {
+    const int to = std::max(length + 1, std::min(length + frames(0.33), n - n / 4));
+    std::vector<float> after(curve.begin() + length, curve.begin() + to);
+    std::nth_element(after.begin(), after.begin() + static_cast<std::ptrdiff_t>(after.size() / 2), after.end());
+    const float place = after[after.size() / 2];
+    const float first = away(0, place);
+    const float near = std::max(0.05f, 0.05f * std::abs(first));
+    int at = 0;
+    for (; at < longest; ++at)
+      if (const float d = away(at, place); std::abs(d) <= near || (d > 0.0f) != (first > 0.0f))
+        break;
+    if (at >= longest)
+      return std::min(longest, frames(0.12));
+    if (at == length)
+      break;
+    length = at;
+  }
+  return length;
+}
+} // namespace
+
 std::vector<float> scalePitchDrift(const std::vector<float>& deltaPitch, float factor) {
   if (deltaPitch.size() < 2 || factor == 1.0f)
     return deltaPitch;
 
+  // What goes is the note's place as a whole, and the wandering inside it. Not
+  // the slides into and out of the note: those are how it is sung, and a voice
+  // without them sounds like a machine. Each moves along with the end of the
+  // note it belongs to, in its own shape.
+  const int n = static_cast<int>(deltaPitch.size());
+  const int begin = slideLength(deltaPitch);
+  const int end = std::max(begin + 1, n - slideLength({deltaPitch.rbegin(), deltaPitch.rend()}));
+
   // A symmetric Gaussian avoids phase delay. Its -3 dB cutoff is 2 Hz.
-  // Normalize the truncated kernel at note edges instead of padding with zeros.
+  // Normalize the truncated kernel at the slides instead of padding with zeros.
   const double sigma = std::sqrt(std::log(2.0)) / (2.0 * 3.141592653589793 * 2.0)
                      * SAMPLE_RATE / HOP_SIZE;
   const int radius = static_cast<int>(std::ceil(3.0 * sigma));
   std::vector<double> weights(static_cast<size_t>(radius + 1));
   for (int j = 0; j <= radius; ++j)
     weights[static_cast<size_t>(j)] = std::exp(-0.5 * j * j / (sigma * sigma));
-  std::vector<float> trend(deltaPitch.size());
-  for (int i = 0; i < static_cast<int>(deltaPitch.size()); ++i) {
-    double sum = 0.0, weight = 0.0;
-    for (int j = std::max(0, i - radius);
-         j <= std::min(static_cast<int>(deltaPitch.size()) - 1, i + radius); ++j) {
-      const double w = weights[static_cast<size_t>(std::abs(j - i))];
-      sum += w * deltaPitch[static_cast<size_t>(j)];
-      weight += w;
-    }
-    trend[static_cast<size_t>(i)] = static_cast<float>(sum / weight);
-  }
   // Delta is measured from the note's pitch (the blob), so the slow trend is
   // scaled around zero, not around the curve's own mean. A note whose curve
   // averages away from its blob (a long scoop, a detector octave dip, or a
   // note model that places the blob by a different statistic) therefore lands
   // on the blob at 0%, as in Melodyne, instead of parking at that mean.
   auto result = deltaPitch;
-  // What goes is the note's place as a whole, and the wandering inside it. Not
-  // the slides into and out of the note: those are how it is sung, and a voice
-  // without them sounds like a machine.
-  const int n = static_cast<int>(trend.size());
-  const int slide = std::max(1, static_cast<int>(std::lround(0.12 * SAMPLE_RATE / HOP_SIZE)));
-  double sum = 0.0, total = 0.0;
-  std::vector<float> inside(trend.size());
+  double trend = 0.0;
   for (int i = 0; i < n; ++i) {
-    const float t = std::min(1.0f, (std::min(i, n - 1 - i) + 0.5f) / static_cast<float>(slide));
-    inside[static_cast<size_t>(i)] = t * t * (3.0f - 2.0f * t);
-    sum += inside[static_cast<size_t>(i)] * trend[static_cast<size_t>(i)];
-    total += inside[static_cast<size_t>(i)];
+    if (i == 0 || (i > begin && i < end)) {
+      const int at = std::max(i, begin);
+      double sum = 0.0, weight = 0.0;
+      for (int j = std::max(begin, at - radius); j <= std::min(end - 1, at + radius); ++j) {
+        const double w = weights[static_cast<size_t>(std::abs(j - at))];
+        sum += w * deltaPitch[static_cast<size_t>(j)];
+        weight += w;
+      }
+      trend = sum / weight;
+    }
+    result[static_cast<size_t>(i)] += (factor - 1.0f) * static_cast<float>(trend);
   }
-  const float place = static_cast<float>(sum / total);
-  for (size_t i = 0; i < result.size(); ++i)
-    result[i] += (factor - 1.0f) * (place + inside[i] * (trend[i] - place));
   return result;
 }
 
