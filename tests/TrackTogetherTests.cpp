@@ -237,6 +237,7 @@ int main()
     std::vector<MainViewTrackEntry> tracks{{"a", "Lead", juce::Colours::black, true, false, false}, {"b", "Double", juce::Colours::black, true, false, false}};
     panel.setTracks(tracks, "a");
     const int small = panel.getPreferredHeight();
+    panel.setVisible(true);
     panel.setSize(200, 300);
     auto* tick = dynamic_cast<juce::Button*>(panel.getComponentAt(15, TrackListPanel::rowHeight + TrackListPanel::rowGap + 20));
     CHECK(tick != nullptr);
