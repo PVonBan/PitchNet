@@ -67,7 +67,10 @@ void PianoRollComponent::chordsFromHost()
 {
   chordLane->setLinked(chordlink::isConnected());
   if (!chordlink::isConnected())
+  {
+    setHostChords({});
     return;
+  }
   setChordTrackHostOnly(false);
   setHostChords(chordlink::hostChords());
 }

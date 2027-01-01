@@ -14,7 +14,16 @@
 #include "../Source/Utils/Localization.h"
 #include "../Source/Utils/PitchCurveProcessor.h"
 #include "../Source/Utils/UI/TimecodeFont.h"
+#include "../Source/UI/ChordLink.h"
 #include "TestAssert.h"
+
+extern "C"
+{
+struct PitchNetChord { double start, end; int root, bass; unsigned intervals; char name[28]; };
+typedef void (*PitchNetChordsChanged)(void*, int, double, double, const PitchNetChord*, int, const char*);
+void pitchnet_chords_connect(void*, PitchNetChordsChanged);
+void pitchnet_chords_set(const PitchNetChord*, int);
+}
 
 #include <cmath>
 #include <iostream>
@@ -236,6 +245,36 @@ struct Editor
         auto* button = find(*view);
         CHECK(button != nullptr);
         button->onClick();
+        settle();
+    }
+
+    /** A click on a chord's name in the lane, a name typed, then Return or Move notes. */
+    void typeChord(double chordStart, const juce::String& name, bool move)
+    {
+        const auto now = juce::Time::getCurrentTime();
+        const juce::Point<float> at{static_cast<float>(CoordinateMapper::pianoKeysWidth + chordStart * roll->getPixelsPerSecond() - roll->getScrollX() + 9.0), static_cast<float>(CoordinateMapper::rulerHeight) + 8.0f};
+        const juce::MouseEvent e{juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier), 1.0f, 0, 0, 0, 0,
+                                 roll, roll, now, at, now, 1, false};
+        roll->mouseDown(e);
+        roll->mouseUp(e);
+        juce::TextEditor* text = nullptr;
+        juce::TextButton* notes = nullptr;
+        juce::TextButton* only = nullptr;
+        for (auto* child : roll->getChildren())
+            if (child->isVisible())
+            {
+                if (auto* t = dynamic_cast<juce::TextEditor*>(child)) text = t;
+                if (auto* b = dynamic_cast<juce::TextButton*>(child))
+                {
+                    if (b->getButtonText() == TR("chord_track.move_notes")) notes = b;
+                    if (b->getButtonText() == TR("chord_track.name_only")) only = b;
+                }
+            }
+        CHECK(text != nullptr && notes != nullptr && only != nullptr);
+        text->setText(name, juce::dontSendNotification);
+        settle(move ? "31 typing" : "30b typing");
+        if (move) { CHECK(notes->isEnabled()); notes->onClick(); }
+        else text->onReturnKey();
         settle();
     }
 
@@ -547,6 +586,76 @@ void drums()
     CHECK(again.getPendingPolyphonicRestore()->notes[3].energy == take->analysis->notes[3].energy);
 }
 
+/** The chord track shared with a host: the take's chords for it, its chords in the lane, edited by name or with the notes. */
+struct FakeHost
+{
+    struct Said { int kind; double from, to; std::vector<PitchNetChord> chords; };
+    std::vector<Said> said;
+    std::vector<PitchNetChord> track;
+    static void heard(void* me, int kind, double from, double to, const PitchNetChord* chords, int count, const char*)
+    {
+        auto& host = *static_cast<FakeHost*>(me);
+        host.said.push_back({kind, from, to, {chords, chords + count}});
+        std::vector<PitchNetChord> next;
+        for (const auto& c : host.track)
+            if (c.end <= from + 1e-6 || c.start >= to - 1e-6)
+                next.push_back(c);
+        next.insert(next.end(), chords, chords + count);
+        std::sort(next.begin(), next.end(), [](const auto& x, const auto& y) { return x.start < y.start; });
+        host.track = next;
+        pitchnet_chords_set(host.track.data(), static_cast<int>(host.track.size()));
+    }
+    std::string names() const
+    {
+        std::string out;
+        for (const auto& c : track)
+            out += std::string(c.name) + " ";
+        return out;
+    }
+};
+
+void sharedChordTrack()
+{
+    using polyphonic::ChordSpan;
+    const auto chord = [](double a, double b, const char* name) {
+        const auto parsed = polyphonic::parseChord(name);
+        return ChordSpan{a, b, *parsed, name};
+    };
+    // ornaments
+    const auto names = [](const std::vector<ChordSpan>& list) { std::string s; for (const auto& c : list) s += c.name + " "; return s; };
+    CHECK(names(chordlink::withoutOrnaments({chord(0, 2, "D"), chord(2, 2.5, "Dsus2"), chord(2.5, 4, "D"), chord(4, 6, "G")})) == "D G ");
+    CHECK(names(chordlink::withoutOrnaments({chord(0, 2, "D"), chord(2, 6, "Dsus4"), chord(6, 8, "G")})) == "D Dsus4 G ");       // longer than its D: meant
+    CHECK(names(chordlink::withoutOrnaments({chord(0, 2, "G"), chord(2, 3, "Dsus2"), chord(3, 5, "Em")})) == "G Dsus2 Em ");
+
+    Editor editor(polyphonicProject());
+    auto& project = *editor.main.getProject();
+    editor.settle("30 chords");
+    FakeHost host;
+    chordlink::Listener listener([&] { editor.roll->chordsFromHost(); });
+    pitchnet_chords_connect(&host, &FakeHost::heard);
+    editor.roll->shareDetectedChords();
+    std::cout << "shared: " << host.names() << "\n";
+    CHECK(host.said.size() == 1 && host.said[0].kind == 0 && host.track.size() == 3);
+    editor.roll->shareDetectedChords();
+    CHECK(host.said.size() == 1); // only when they changed
+    CHECK(editor.roll->isChordLaneVisible());
+
+    // the second chord by another name: no note moves, the host is told that chord only
+    const auto second = host.track[1];
+    const auto untouched = project.getPolyphonicEdits();
+    editor.typeChord(second.start, "Dm7", false);
+    CHECK(host.said.back().kind == 1 && std::string(host.track[1].name) == "Dm7" && host.track[1].start == second.start && host.track.size() == 3);
+    CHECK(project.getPolyphonicEdits() == untouched);
+
+    // and with the notes
+    editor.typeChord(second.start, "Dm", true);
+    editor.settle("31 notes to the chord");
+    CHECK(std::string(host.track[1].name) == "Dm" && !(project.getPolyphonicEdits() == untouched));
+    CHECK(!host.said.empty() && host.said.back().kind == 1);
+
+    pitchnet_chords_connect(nullptr, nullptr);
+}
+
 void vocalShape()
 {
     auto made = vocalProject();
@@ -611,6 +720,7 @@ int main()
     vocalTiming();
     vocalLeveling();
     vocalShape();
+    sharedChordTrack();
     drums();
     narrowWindow();
     TimecodeFont::shutdown();
