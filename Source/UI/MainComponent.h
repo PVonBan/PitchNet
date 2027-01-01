@@ -9,6 +9,7 @@
 #include "../Mcp/AppConnection.h"
 #include "../Audio/ResampledLoopAudition.h"
 #include "IMainView.h"
+#include "ChordLink.h"
 #include "../Audio/IO/AudioFileManager.h"
 #include "../JuceHeader.h"
 #include "../Models/Project.h"
@@ -653,6 +654,7 @@ private:
 
   // The update worker must finish before networking shuts down.
   std::unique_ptr<juce::WebInputStream> updateRequest;
+  std::unique_ptr<chordlink::Listener> chordLinkListener; // the chord track shared with the host
   std::thread updateCheckThread;
   std::atomic<bool> stoppingUpdateCheck{false};
 

@@ -981,6 +981,12 @@ MainComponent::MainComponent(bool enableAudioDevice)
       onTrackColourModeChanged();
   };
 
+  pianoRoll.setShareChords(settingsManager->getShareChords());
+  pianoRoll.onShareChordsChanged = [this](bool share)
+  {
+    settingsManager->setShareChords(share);
+    settingsManager->saveConfig();
+  };
   trackListPanel.onOthersFollowChanged = [this](bool follow) { pianoRoll.setOthersFollow(follow); };
   trackListPanel.onMatchToLead = [this] { pianoRollView.showMatchToLeadPopup(); };
 
@@ -1002,6 +1008,11 @@ MainComponent::MainComponent(bool enableAudioDevice)
   pianoRoll.setChordTrackEnabled(settingsManager->getShowChordTrack());
   // In a host, chords come only from its chord track (ARA): none, no lane.
   pianoRoll.setChordTrackHostOnly(isPluginMode());
+  if (isPluginMode())
+  {
+    chordLinkListener = std::make_unique<chordlink::Listener>([this] { pianoRoll.chordsFromHost(); });
+    pianoRoll.chordsFromHost();
+  }
   parameterPanel.onProjectBound = [this](Project* project)
   {
     toolbar.setProject(project);
@@ -2094,6 +2105,8 @@ void MainComponent::timerCallback()
   {
     screenReaderPollCounter = 0;
     syncAccessibilityCommandRegistration();
+    if (isPluginMode())
+      pianoRoll.shareDetectedChords(); // (only when they changed)
   }
 
   dispatchPendingDragAudition();
@@ -5586,6 +5599,8 @@ void MainComponent::updateHostChords(const std::vector<polyphonic::ChordSpan> &c
 {
   if (!isPluginMode())
     return;
+  if (chordlink::isConnected())
+    return; // the same chords, by the shared chord track
   // Kept in host timeline seconds; the piano roll places them on the canvas
   // with the region's timeline offset, which follows the active region.
   pianoRoll.setHostChords(chords);

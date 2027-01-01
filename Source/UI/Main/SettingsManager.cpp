@@ -329,6 +329,8 @@ void SettingsManager::loadConfig()
         if (configObj->hasProperty("trackViewMode"))
           trackViewMode =
               static_cast<bool>(configObj->getProperty("trackViewMode"));
+        if (configObj->hasProperty("shareChords"))
+          shareChords = static_cast<bool>(configObj->getProperty("shareChords"));
         if (configObj->hasProperty("useDawTrackColour"))
           useDawTrackColour =
               static_cast<bool>(configObj->getProperty("useDawTrackColour"));
@@ -397,6 +399,7 @@ void SettingsManager::saveConfig()
   config->setProperty("windowHeight", windowHeight);
   config->setProperty("overviewVisible", overviewVisible);
   config->setProperty("trackViewMode", trackViewMode);
+  config->setProperty("shareChords", shareChords);
   config->setProperty("useDawTrackColour", useDawTrackColour);
   config->setProperty("tracksPanelVisible", tracksPanelVisible);
   config->setProperty("parametersPanelVisible", parametersPanelVisible);

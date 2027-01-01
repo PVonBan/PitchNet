@@ -1,3 +1,4 @@
+#include "ChordLink.h"
 #include "PianoRollComponent.h"
 #include "Accessibility/PianoRollAccessibilityController.h"
 #include "Accessibility/AccessibleControlHelpers.h"
@@ -599,6 +600,9 @@ PianoRollComponent::PianoRollComponent()
 
 PianoRollComponent::~PianoRollComponent()
 {
+  for (auto *button : {chordNameOnly.get(), chordMoveNotes.get()})
+    if (button != nullptr)
+      button->setLookAndFeel(nullptr);
   horizontalScrollBar.removeListener(this);
   verticalScrollBar.removeListener(this);
 }
@@ -2825,9 +2829,9 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
       e.y >= rulerHeight && e.y < getHeaderHeight())
   {
     swallowGestureUntilMouseUp = true;
-    if (chordLane->showsHostChords())
-      return;
     const double time = xToTime(adjustedX);
+    if (hostLaneMouseDown(e, time) || chordLane->showsHostChords())
+      return;
     if (e.mods.isPopupMenu())
     {
       if (chordLane->isSegmentedByUser())
@@ -3041,6 +3045,7 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
 void PianoRollComponent::mouseDrag(const juce::MouseEvent &e)
 {
   if (trackGestureActive) { updateTrackGesture(e); return; }
+  if (hostChordDrag) { dragHostChord(e); return; }
   if (chordEdgeDragging) { dragChordEdge(e); return; }
   if (e.mods.isPopupMenu())
     return;
@@ -3116,6 +3121,7 @@ void PianoRollComponent::mouseDrag(const juce::MouseEvent &e)
 void PianoRollComponent::mouseUp(const juce::MouseEvent &e)
 {
   if (trackGestureActive) { finishTrackGesture(); return; }
+  if (hostChordDrag) { finishHostChordDrag(); return; }
   if (chordEdgeDragging) { finishChordEdgeDrag(); return; }
   if (e.mods.isPopupMenu())
     return;
@@ -5858,7 +5864,7 @@ void PianoRollComponent::finishChordEdgeDrag()
 void PianoRollComponent::updateChordLaneHover(const juce::MouseEvent &e)
 {
   std::optional<double> split, merge;
-  if (coordMapper->isChordLaneVisible() && !chordLane->showsHostChords() &&
+  if (coordMapper->isChordLaneVisible() && (!chordLane->showsHostChords() || chordlink::isConnected()) &&
       !polyphonicLayer->isAssignmentMode() && e.x >= pianoKeysWidth &&
       e.y >= rulerHeight && e.y < getHeaderHeight())
   {
@@ -5876,8 +5882,9 @@ void PianoRollComponent::updateChordLaneHover(const juce::MouseEvent &e)
 
 void PianoRollComponent::showChordEditor(double projectSeconds)
 {
-  if (!isPolyphonicActive() || polyphonicLayer->isAssignmentMode() || project == nullptr ||
-      chordLane->showsHostChords())
+  const bool shared = chordLane->showsHostChords() && chordlink::isConnected();
+  if (polyphonicLayer->isAssignmentMode() || project == nullptr ||
+      (!shared && (!isPolyphonicActive() || chordLane->showsHostChords())))
     return;
 
   const auto grid = getChordGrid();
@@ -5892,7 +5899,7 @@ void PianoRollComponent::showChordEditor(double projectSeconds)
   for (const auto &span : chordLane->getDetectedChords(grid))
     playing = playing || (span.endSeconds > shown.startSeconds &&
                           span.startSeconds < shown.endSeconds);
-  if (!playing)
+  if (!playing && !shared)
   {
     showChordMessage(shown.startSeconds, shown.endSeconds, TR("chord_track.no_chord_played"));
     return;
@@ -5919,7 +5926,7 @@ void PianoRollComponent::showChordEditor(double projectSeconds)
     juce::Component::SafePointer<PianoRollComponent> safeThis(this);
     chordEditor->onReturnKey = [safeThis] {
       if (safeThis != nullptr)
-        safeThis->commitChordEditor();
+        safeThis->commitChordEditor(!(safeThis->chordLane->showsHostChords() && chordlink::isConnected()));
     };
     chordEditor->onEscapeKey = [safeThis] {
       if (safeThis != nullptr)
@@ -5941,6 +5948,7 @@ void PianoRollComponent::showChordEditor(double projectSeconds)
   chordEditor->setVisible(true);
   chordEditor->grabKeyboardFocus();
   chordEditor->selectAll();
+  showChordChoice(playing && isPolyphonicActive());
 }
 
 void PianoRollComponent::layOutChordEditor()
@@ -5962,6 +5970,7 @@ void PianoRollComponent::layOutChordEditor()
                                  getChordGrid());
   const auto area = box ? box->getIntersection(lane) : lane.reduced(1.0f, 2.0f);
   chordEditor->setBounds(area.getSmallestIntegerContainer());
+  layOutChordChoice();
 }
 
 void PianoRollComponent::closeChordEditor(bool refocus)
@@ -5969,11 +5978,16 @@ void PianoRollComponent::closeChordEditor(bool refocus)
   if (chordEditor == nullptr || !chordEditor->isVisible())
     return;
   chordEditor->setVisible(false);
+  if (chordNameOnly != nullptr)
+  {
+    chordNameOnly->setVisible(false);
+    chordMoveNotes->setVisible(false);
+  }
   if (refocus && isShowing())
     grabKeyboardFocus(); // the piano roll's shortcuts again
 }
 
-void PianoRollComponent::commitChordEditor()
+void PianoRollComponent::commitChordEditor(bool moveNotes)
 {
   if (chordEditor == nullptr || !chordEditor->isVisible())
     return;
@@ -5981,8 +5995,9 @@ void PianoRollComponent::commitChordEditor()
   const double start = chordEditStart, end = chordEditEnd;
   closeChordEditor(true);
 
-  // Return on the name it showed: nothing to do.
-  if (text.isEmpty() || text == chordEditInitial)
+  // Return on the name it showed: nothing to do (but the notes may not play it yet).
+  const bool shared = chordLane->showsHostChords() && chordlink::isConnected();
+  if (text.isEmpty() || (text == chordEditInitial && !(shared && moveNotes)))
     return;
 
   const auto chord = polyphonic::parseChord(text.toStdString());
@@ -5992,9 +6007,23 @@ void PianoRollComponent::commitChordEditor()
     return;
   }
   // As typed, bass included: "Cm" is root position, "Cm/Eb" keeps the inversion.
-  retuneChordSpan(start, end, *chord,
-                  juce::String::fromUTF8(
-                      polyphonic::chordName(*chord, chordLane->prefersFlats()).c_str()));
+  const auto name = polyphonic::chordName(*chord, chordLane->prefersFlats());
+  if (shared)
+    if (auto span = hostChordAt(0.5 * (start + end)))
+    {
+      // (as typed: Db stays Db)
+      span->chord = *chord;
+      if (span->chord.bass < 0)
+        span->chord.bass = span->chord.root;
+      span->name = text.toStdString();
+      // first the notes: what they play then is what the name below replaces
+      if (moveNotes)
+        retuneChordSpan(start, end, *chord, juce::String::fromUTF8(name.c_str()));
+      sendChordEdit(span->startSeconds, span->endSeconds, {*span});
+      return;
+    }
+  if (!shared)
+    retuneChordSpan(start, end, *chord, juce::String::fromUTF8(name.c_str()));
 }
 
 void PianoRollComponent::retuneChordSpan(double startSeconds, double endSeconds,

@@ -39,7 +39,7 @@ void ChordLane::setHostChords(std::vector<polyphonic::ChordSpan> timelineChords)
 
 bool ChordLane::isSegmentedByUser() const
 {
-  return hostChords.empty() && project != nullptr && project->isPolyphonic() &&
+  return !showsHostChords() && project != nullptr && project->isPolyphonic() &&
          project->getChordBoundaries().size() >= 2;
 }
 
@@ -55,7 +55,7 @@ std::vector<polyphonic::ChordNote> ChordLane::notesOf(const PolyphonicTake &t) c
 
 const std::vector<polyphonic::ChordSpan> &ChordLane::getChords(const Grid &grid)
 {
-  if (!hostChords.empty())
+  if (showsHostChords())
   {
     // The host's chords sit on its timeline; the canvas is in project time.
     const double offset = coordMapper != nullptr ? coordMapper->getTimelineDisplayOffset() : 0.0;

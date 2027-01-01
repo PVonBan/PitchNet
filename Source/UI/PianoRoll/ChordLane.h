@@ -49,7 +49,9 @@ public:
   /** The host's chord track, in host timeline seconds; empty: none (the
    *  chords come from the take). */
   void setHostChords(std::vector<polyphonic::ChordSpan> timelineChords);
-  bool showsHostChords() const { return !hostChords.empty(); }
+  /** With a host that shares its chord track (ChordLink.h) the lane is its, also while it is empty. */
+  void setLinked(bool on) { linked = on; }
+  bool showsHostChords() const { return linked || !hostChords.empty(); }
   /** The user's split / merge segmentation is in use. */
   bool isSegmentedByUser() const;
 
@@ -112,6 +114,7 @@ private:
   CoordinateMapper *coordMapper = nullptr;
   Project *project = nullptr;
   std::vector<polyphonic::ChordSpan> hostChords; // timeline seconds
+  bool linked = false;
 
   // The host's chords in project time, and the offset they were placed with.
   std::vector<polyphonic::ChordSpan> hostProjectChords;

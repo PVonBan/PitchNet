@@ -361,7 +361,24 @@ private:
    *  another chord (polyphonic::parseChord) and press Return to retune the
    *  take there (retuneChordSpan); Escape or clicking away cancels. */
   void showChordEditor(double projectSeconds);
-  void commitChordEditor();
+  void commitChordEditor(bool moveNotes = true);
+  // With a host that shares its chord track (PianoRollChords.cpp).
+  std::pair<double, double> chordSourceRange() const;
+  std::string chordSource() const;
+  std::vector<polyphonic::ChordSpan> chordsToShare();
+  void sendChordEdit(double from, double to, std::vector<polyphonic::ChordSpan> chords);
+  std::optional<polyphonic::ChordSpan> hostChordAt(double projectSeconds) const;
+  bool hostLaneMouseDown(const juce::MouseEvent &e, double projectSeconds);
+  void dragHostChord(const juce::MouseEvent &e);
+  void finishHostChordDrag();
+  void showChordChoice(bool canMove);
+  void layOutChordChoice();
+  std::unique_ptr<juce::TextButton> chordNameOnly, chordMoveNotes;
+  std::optional<polyphonic::ChordSpan> hostChordDrag, hostChordDragged;
+  bool hostChordDragStart = false;
+  std::vector<polyphonic::ChordSpan> sharedChords; // what the host was last given, and from which take
+  std::string sharedSource;
+  bool shareChords = true;
   void closeChordEditor(bool refocus);
   void layOutChordEditor();
   std::unique_ptr<juce::TextEditor> chordEditor;
@@ -613,6 +630,11 @@ public:
   /** Whether the chord track is shown (a polyphonic take, with the side
    *  panel's Show Chord Track on). */
   bool isChordLaneVisible() const { return coordMapper->isChordLaneVisible(); }
+  /** The chord track shared with the host (ChordLink.h): its chords, and the take's for it. */
+  void chordsFromHost();
+  void shareDetectedChords(bool chosen = false);
+  void setShareChords(bool share) { shareChords = share; }
+  std::function<void(bool)> onShareChordsChanged;
   /** The side panel's Show Chord Track. */
   void setChordTrackEnabled(bool enabled)
   {

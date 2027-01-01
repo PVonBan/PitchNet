@@ -129,6 +129,8 @@ public:
   bool getTrackViewMode() const { return trackViewMode; }
   void setTrackViewMode(bool track) { trackViewMode = track; }
   // Track list: colour rows with the DAW's track colour, or the default.
+  bool getShareChords() const { return shareChords; } // a take's chords onto the host's chord track
+  void setShareChords(bool share) { shareChords = share; }
   bool getUseDawTrackColour() const { return useDawTrackColour; }
   void setUseDawTrackColour(bool use) { useDawTrackColour = use; }
   // The side panels, as the user left them; open at first.
@@ -186,6 +188,7 @@ private:
   // ARA starts in Track mode unless the user saved a different preference.
   bool trackViewMode = true;
   bool useDawTrackColour = true;
+  bool shareChords = true;
   bool tracksPanelVisible = true;
   bool parametersPanelVisible = true;
   bool showDeltaPitch = true;

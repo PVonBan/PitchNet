@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "../Utils/Localization.h"
+#include "../UI/ChordLink.h"
 #include "HostCompatibility.h"
 #include "../Models/PolyphonicTake.h"
 #include "../Models/Project.h"
@@ -380,6 +381,7 @@ PitchNetAudioProcessorEditor::~PitchNetAudioProcessorEditor() {
 }
 
 void PitchNetAudioProcessorEditor::setupARAMode() {
+  chordlink::keepExports();
 #if JucePlugin_Enable_ARA
   auto *editorView = getARAEditorView();
   if (!editorView) {
