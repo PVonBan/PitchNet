@@ -1665,7 +1665,9 @@ MainComponent::MainComponent(bool enableAudioDevice)
 
 void MainComponent::checkForUpdatesOnLaunch()
 {
-  if (updateCheckThread.joinable())
+  // (the tests set this: a new release opened its dialog in the middle of them)
+  if (updateCheckThread.joinable() ||
+      juce::SystemStats::getEnvironmentVariable("PITCHNET_NO_UPDATE_CHECK", {}).isNotEmpty())
     return;
 
   const auto skippedVersion = settingsManager

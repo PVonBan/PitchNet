@@ -190,3 +190,7 @@ add_executable(AiToolsUiTests AiToolsUiTests.cpp)
 target_link_libraries(AiToolsUiTests PRIVATE pitchnet_ui)
 target_compile_features(AiToolsUiTests PRIVATE cxx_std_17)
 add_test(NAME AiToolsUiTests COMMAND AiToolsUiTests)
+
+# The latest release's dialog must not open in the middle of a test.
+get_property(pitchnet_tests DIRECTORY PROPERTY TESTS)
+set_tests_properties(${pitchnet_tests} PROPERTIES ENVIRONMENT "PITCHNET_NO_UPDATE_CHECK=1")
