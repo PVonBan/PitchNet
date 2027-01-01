@@ -354,7 +354,6 @@ private:
   void drawPitchCurves(juce::Graphics &g);
   void drawPianoKeys(juce::Graphics &g);
   // The keys the selected notes are on, for the pitch list.
-  std::set<int> selectedKeys() const;
   void drawSelectionRect(juce::Graphics &g); // Box selection rectangle
   // A polyphonic take's right-click menu: Restore Original for the selection.
   void showPolyphonicMenu(float worldX, float worldY);
@@ -597,6 +596,7 @@ public:
    *  that take's zero is in the active one's seconds. With notes selected anywhere, only the takes that have some. */
   void forPolyphonicTracks(const std::function<void(PolyphonicNoteLayer &, double zero)> &f);
   bool anyPolyphonicSelection();
+  std::set<int> selectedKeys() const;
   /** Every note of the active take and the ticked ones between the times (project seconds) moves from the chords it plays to `to`. */
   void retuneChordSpan(double startSeconds, double endSeconds,
                        const polyphonic::Chord &to, const juce::String &chordName);
