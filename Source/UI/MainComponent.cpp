@@ -1440,8 +1440,8 @@ MainComponent::MainComponent(bool enableAudioDevice)
         refreshPolyphonicSelectionBar();
         return;
       }
-      pianoRoll.getPolyphonicLayer().shiftSelectionSemitones(
-          semitones, fromCents ? "Detune Notes" : "Transpose Notes");
+      pianoRoll.forPolyphonicTracks([&](PolyphonicNoteLayer &layer, double) { layer.shiftSelectionSemitones(
+          semitones, fromCents ? "Detune Notes" : "Transpose Notes"); });
       pianoRoll.repaint();
       refreshPolyphonicSelectionBar(); // also when nothing changed
     };
@@ -1453,7 +1453,7 @@ MainComponent::MainComponent(bool enableAudioDevice)
         refreshPolyphonicSelectionBar();
         return;
       }
-      pianoRoll.getPolyphonicLayer().setSelectionFormant(semitones);
+      pianoRoll.forPolyphonicTracks([&](PolyphonicNoteLayer &layer, double) { layer.setSelectionFormant(semitones); });
       pianoRoll.repaint();
       refreshPolyphonicSelectionBar();
     };
@@ -1461,21 +1461,21 @@ MainComponent::MainComponent(bool enableAudioDevice)
     {
       if (!pianoRoll.isPolyphonicActive())
         return;
-      pianoRoll.getPolyphonicLayer().previewSelectionShift(semitones);
+      pianoRoll.forPolyphonicTracks([&](PolyphonicNoteLayer &layer, double) { layer.previewSelectionShift(semitones); });
       pianoRoll.repaint();
     };
     bar.onPreviewLevel = [this](float gainDb)
     {
       if (!pianoRoll.isPolyphonicActive())
         return;
-      pianoRoll.getPolyphonicLayer().previewSelectionGain(gainDb);
+      pianoRoll.forPolyphonicTracks([&](PolyphonicNoteLayer &layer, double) { layer.previewSelectionGain(gainDb); });
       pianoRoll.repaint();
     };
     bar.onPreviewEnd = [this]()
     {
       if (!pianoRoll.isPolyphonicActive())
         return;
-      pianoRoll.getPolyphonicLayer().endPreview();
+      pianoRoll.forPolyphonicTracks([&](PolyphonicNoteLayer &layer, double) { layer.endPreview(); });
       pianoRoll.repaint();
     };
     bar.onLevelChanged = [this](float gainDb)
@@ -1486,7 +1486,7 @@ MainComponent::MainComponent(bool enableAudioDevice)
         refreshPolyphonicSelectionBar();
         return;
       }
-      pianoRoll.getPolyphonicLayer().setSelectionGainDb(gainDb);
+      pianoRoll.forPolyphonicTracks([&](PolyphonicNoteLayer &layer, double) { layer.setSelectionGainDb(gainDb); });
       pianoRoll.repaint();
       refreshPolyphonicSelectionBar();
     };

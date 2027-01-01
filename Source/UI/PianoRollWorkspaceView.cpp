@@ -351,16 +351,17 @@ void PianoRollWorkspaceView::showPolyphonicPitchPopup()
         if (!safeThis) return;
         safeThis->pitchCenterSnapToScale = snapToScale;
         *correction = {centre, centreEdited, snapToScale, drift, driftEdited};
-        safeThis->pianoRoll.getPolyphonicLayer().previewPitchCorrection(*correction);
+        safeThis->pianoRoll.forPolyphonicTracks([&](PolyphonicNoteLayer &layer, double) { layer.previewPitchCorrection(*correction); });
         safeThis->pianoRoll.repaint();
       },
       [safeThis, correction](bool accepted) {
         if (!safeThis) return;
-        auto &layer = safeThis->pianoRoll.getPolyphonicLayer();
-        layer.endPreview();
         // one undo step; the edit callback renders it
-        if (accepted && (correction->centreEdited || correction->driftEdited))
-          layer.commitPitchCorrection(*correction);
+        safeThis->pianoRoll.forPolyphonicTracks([&](PolyphonicNoteLayer &layer, double) {
+          layer.endPreview();
+          if (accepted && (correction->centreEdited || correction->driftEdited))
+            layer.commitPitchCorrection(*correction);
+        });
         safeThis->pianoRoll.repaint();
         safeThis->refreshOverview();
       }, {});
