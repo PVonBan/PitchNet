@@ -239,7 +239,6 @@ int main()
     panel.setSize(200, 300);
     auto* tick = dynamic_cast<juce::Button*>(panel.getComponentAt(15, TrackListPanel::rowHeight + TrackListPanel::rowGap + 20));
     CHECK(tick != nullptr);
-    tick->onClick = nullptr == tick->onClick ? tick->onClick : tick->onClick;
     tick->setToggleState(true, juce::sendNotificationSync);
     if (asked.isEmpty() && tick->onClick) tick->onClick();
     CHECK(asked == "b+");

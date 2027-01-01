@@ -3,6 +3,8 @@
 #include "../Utils/PitchCurveProcessor.h"
 #include "../Utils/PitchMacroScope.h"
 #include "../Utils/TrackTogether.h"
+#include "../Undo/GainEditAction.h"
+#include "../Undo/TimingAction.h"
 #include "../Undo/TracksAction.h"
 #include "PianoRollComponent.h"
 
