@@ -313,23 +313,31 @@ void TrackListPanel::mouseExit(const juce::MouseEvent&)
     setMouseCursor(juce::MouseCursor::NormalCursor);
 }
 
+void TrackListPanel::mouseDown(const juce::MouseEvent& e)
+{
+    pressedRow = e.mods.isPopupMenu()                              ? -1
+                 : switchLabelBounds().contains(e.getPosition())   ? -2
+                                                                   : rowAt(e.getPosition());
+}
+
 void TrackListPanel::mouseUp(const juce::MouseEvent& e)
 {
-    if (e.mouseWasDraggedSinceMouseDown() || e.mods.isPopupMenu())
-        return;
+    // Pressed and let go on the same thing, however long it was held and if
+    // the mouse slipped a little.
+    const int pressed = std::exchange(pressedRow, -1);
 
     // The label toggles the switch too.
-    if (switchLabelBounds().contains(e.getPosition()))
+    if (pressed == -2 && switchLabelBounds().contains(e.getPosition()))
     {
         useDawColourToggle.triggerClick();
         return;
     }
 
     const int index = rowAt(e.getPosition());
-    if (index < 0)
+    if (index < 0 || index != pressed)
         return;
 
-    const auto& key = tracks[static_cast<size_t>(index)].key;
+    const auto key = tracks[static_cast<size_t>(index)].key;
     if (key == activeKey)
         return;
 

@@ -166,6 +166,10 @@ struct MacroParameters
     ScaleMode projectKeyMode = ScaleMode::Major;
     bool projectKeyInitialized = false;
     int pitchReferenceHz = 440;
+    // The master tuning is found from the first take analysed, until the user
+    // sets one.
+    bool tuningFound = false;
+    bool tuningChosen = false;
     ScaleTuning scaleTuning = ScaleTuning::Equal;
     bool snapToSemitones = false;
     // Drag snap for polyphonic takes, on by default (feature review #20): a

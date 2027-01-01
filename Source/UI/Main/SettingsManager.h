@@ -131,6 +131,11 @@ public:
   // Track list: colour rows with the DAW's track colour, or the default.
   bool getUseDawTrackColour() const { return useDawTrackColour; }
   void setUseDawTrackColour(bool use) { useDawTrackColour = use; }
+  // The side panels, as the user left them; open at first.
+  bool getTracksPanelVisible() const { return tracksPanelVisible; }
+  void setTracksPanelVisible(bool visible) { tracksPanelVisible = visible; }
+  bool getParametersPanelVisible() const { return parametersPanelVisible; }
+  void setParametersPanelVisible(bool visible) { parametersPanelVisible = visible; }
   void setShowDeltaPitch(bool show) { showDeltaPitch = show; }
   void setShowBasePitch(bool show) { showBasePitch = show; }
   void setShowSegmentsDebug(bool show) { showSegmentsDebug = show; }
@@ -181,6 +186,8 @@ private:
   // ARA starts in Track mode unless the user saved a different preference.
   bool trackViewMode = true;
   bool useDawTrackColour = true;
+  bool tracksPanelVisible = true;
+  bool parametersPanelVisible = true;
   bool showDeltaPitch = true;
   bool showBasePitch = false;
   bool showSegmentsDebug = false;

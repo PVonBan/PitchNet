@@ -35,7 +35,7 @@ public:
     // pushes the main view, mirroring the right-hand panel container.
     void setLeftPanelContent(const juce::String& id, const juce::String& title,
                              juce::Component* content);
-    void showLeftPanel(bool show);
+    void showLeftPanel(bool show, bool animate = true);
     /** Re-measure the left panel's content after its natural height changed. */
     void refreshLeftPanelContentHeight();
     bool isLeftPanelVisible() const { return leftPanelSlide.targetVisible; }

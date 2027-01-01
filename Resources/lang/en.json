@@ -582,7 +582,7 @@
   "quantize.time_amount": "Intensity",
   "tooltip.selection_formant": "Formant\nMoves the tone (the body) of the selected notes up or down, in semitones, without their pitch. Drag, or double-click for 0.",
   "scale.master_tuning": "Master Tuning",
-  "scale.detect_tuning": "Detect from This Recording",
+  "scale.tuning_automatic": "Automatic (from the Notes)",
   "scale.tuning": "Scale Tuning",
   "scale.tuning_equal": "Equal",
   "scale.tuning_just": "Just",

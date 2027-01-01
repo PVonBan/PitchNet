@@ -1847,7 +1847,10 @@ void ParameterPanel::setPitchReferenceInternal(int hz, bool notify)
     referenceSlider.setValue(normalized, juce::dontSendNotification);
 
     if (project != nullptr && changed)
+    {
         project->setPitchReferenceHz(normalized);
+        project->getMacroParameters()->tuningChosen = true;
+    }
 
     if (notify && changed && onPitchReferenceChanged)
         onPitchReferenceChanged(normalized);

@@ -459,7 +459,7 @@
   "quantize.time_amount": "强度",
   "tooltip.selection_formant": "共振峰\n在不改变音高的情况下，以半音为单位升高或降低所选音符的音色（琴体）。拖动调整，双击归零。",
   "scale.master_tuning": "主调音",
-  "scale.detect_tuning": "从此录音检测",
+  "scale.tuning_automatic": "自动（根据音符检测）",
   "scale.tuning": "音阶调律",
   "scale.tuning_equal": "十二平均律",
   "scale.tuning_just": "纯律",

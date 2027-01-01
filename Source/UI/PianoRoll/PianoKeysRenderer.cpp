@@ -8,7 +8,8 @@ void PianoKeysRenderer::draw(juce::Graphics &g,
                              int scrollBarSize,
                              ScaleMode activeScaleMode,
                              int activeScaleRootNote,
-                             float pitchAxisOffsetSemitones)
+                             float pitchAxisOffsetSemitones,
+                             const std::set<int> &selectedKeys)
 {
   if (!coordMapper)
     return;
@@ -57,6 +58,10 @@ void PianoKeysRenderer::draw(juce::Graphics &g,
                     ? juce::Colour(0xFF151515u)
                     : juce::Colour(0xFF1C1C1Bu);
 
+    const bool selected = selectedKeys.count(midi) > 0;
+    if (selected)
+      keyFill = APP_COLOR_PRIMARY;
+
     g.setColour(keyFill);
     g.fillRect(0.0f, y, static_cast<float>(pianoKeysWidth),
                pixelsPerSemitone - 1);
@@ -74,6 +79,8 @@ void PianoKeysRenderer::draw(juce::Graphics &g,
       if (toneState == pianoRollView::ScaleToneState::OutOfScale)
         textColour = textColour.withMultipliedAlpha(0.72f);
     }
+    if (selected)
+      textColour = juce::Colours::white;
     g.setColour(textColour);
     g.setFont(13.0f);
     g.drawText(noteName, 0, static_cast<int>(y), pianoKeysWidth,

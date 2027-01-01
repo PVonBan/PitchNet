@@ -434,6 +434,8 @@ private:
   // chosen in Settings - the list is per-provider, and so is the default.
   void refreshRenderDeviceOptions();
   void applyCachedHostLoopRange();
+  // Scrolls to the host's playhead when it is inside the range last focused.
+  bool showHostCursor();
   void checkForUpdatesOnLaunch();
   void showUpdateAvailablePopup(const juce::String &latestVersion,
                                 const juce::String &releaseNotes);
@@ -678,6 +680,9 @@ private:
   int cachedHostBeatDenominator = 4;
 
   bool hasCachedHostLoopRange = false;
+  std::optional<double> hostPosition;    // the host's playhead, host timeline seconds
+  juce::Range<double> focusedRange;      // what was last focused, project seconds
+  bool hostCursorMoved = false;          // while stopped: the view follows it
   double cachedHostLoopStartSeconds = 0.0;
   double cachedHostLoopEndSeconds = 0.0;
   bool cachedHostLoopEnabled = false;

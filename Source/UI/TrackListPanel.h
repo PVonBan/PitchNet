@@ -42,6 +42,7 @@ public:
     void resized() override;
     void mouseMove(const juce::MouseEvent& e) override;
     void mouseExit(const juce::MouseEvent& e) override;
+    void mouseDown(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
     bool keyPressed(const juce::KeyPress& key) override;
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
@@ -84,6 +85,7 @@ private:
     std::vector<MainViewTrackEntry> tracks;
     juce::String activeKey;
     int focusedTrackIndex = -1;
+    int pressedRow = -1; // the row, or the switch's label (-2), the mouse went down on
     bool useDawTrackColour = true;
     StyledToggleButton useDawColourToggle;
     juce::Image pinImage;

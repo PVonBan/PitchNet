@@ -206,7 +206,10 @@ Result commands::setProject(CommandHost& host, const juce::var& arguments)
         });
     }
     if (const auto hz = numberIn(arguments, "reference_hz", 420.0, 450.0, problem))
-        changes.push_back([hz = juce::roundToInt(*hz)](Project& p) { p.setPitchReferenceHz(hz); });
+        changes.push_back([hz = juce::roundToInt(*hz)](Project& p) {
+            p.setPitchReferenceHz(hz);
+            p.getMacroParameters()->tuningChosen = true;
+        });
     if (const auto bpm = numberIn(arguments, "tempo_bpm", 20.0, 300.0, problem))
         changes.push_back([bpm = *bpm](Project& p) { p.setTimelineTempoBpm(bpm); });
     if (const auto value = arguments["time_signature"]; !value.isVoid())

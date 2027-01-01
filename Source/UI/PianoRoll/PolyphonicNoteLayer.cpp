@@ -496,6 +496,8 @@ void PolyphonicNoteLayer::draw(juce::Graphics &g, int componentWidth)
       }
       else
       {
+        g.setColour(outlineColour->withMultipliedAlpha(0.5f));
+        g.fillPath(body);
         g.setColour(*outlineColour);
         g.strokePath(body, juce::PathStrokeType(kSelectedOutlineWidth,
                                                 juce::PathStrokeType::curved,

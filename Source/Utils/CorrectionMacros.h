@@ -75,6 +75,21 @@ inline int detectReferenceHz(const Project& project)
     return juce::jlimit(420, 450, static_cast<int>(std::lround(440.0 * std::pow(2.0, semitones / 12.0))));
 }
 
+/** Sets the master tuning from the take, once, unless the user has set one. */
+inline void findTuning(Project& project)
+{
+    auto& shared = *project.getMacroParameters();
+    if (shared.tuningFound || shared.tuningChosen)
+        return;
+    shared.tuningFound = true;
+    const int hz = detectReferenceHz(project);
+    // A singer alone is often a few cents under or over the music, so a voice
+    // has to be well off A 440 (10 cents) to say that the music is too; an
+    // instrument is tuned (4 cents).
+    const double cents = std::abs(1200.0 * std::log2(hz / 440.0));
+    project.setPitchReferenceHz(cents < (project.isPolyphonic() ? 4.0 : 10.0) ? 440 : hz);
+}
+
 /** Starts drawn to a grid: what each moves by. Notes that begin within `together` seconds of one another are one stroke and
  *  move as one, so a strum keeps its spread. `starts` may be in any order. */
 inline std::vector<double> quantizeStarts(const std::vector<double>& starts, const std::function<double(double)>& toGrid,

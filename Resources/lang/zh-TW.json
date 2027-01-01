@@ -459,7 +459,7 @@
   "quantize.time_amount": "強度",
   "tooltip.selection_formant": "共振峰\n在不改變音高的情況下，以半音為單位升高或降低所選音符的音色（琴體）。拖曳調整，按兩下歸零。",
   "scale.master_tuning": "主調音",
-  "scale.detect_tuning": "從此錄音偵測",
+  "scale.tuning_automatic": "自動（依音符偵測）",
   "scale.tuning": "音階調律",
   "scale.tuning_equal": "十二平均律",
   "scale.tuning_just": "純律",

@@ -1523,6 +1523,7 @@ void PitchNetAudioProcessorEditor::publishAraRegionPreviews(
             ? static_cast<juce::ARADocument *>(docController->getDocument())
             : nullptr;
     const bool useDawColour = mainView->getUseDawTrackColour();
+    int pinnedPlace = 0;
     if (document != nullptr)
       for (auto *sequence :
            document->getRegionSequences<juce::ARARegionSequence>()) {
@@ -1531,7 +1532,8 @@ void PitchNetAudioProcessorEditor::publishAraRegionPreviews(
           continue;
         MainViewTrackEntry track;
         track.colour = araTrackColour(*sequence, track.hasHostColour);
-        const auto outline = resolveTrackColour(track, useDawColour);
+        const auto outline = pinnedNotesColour(
+            resolveTrackColour(track, useDawColour), pinnedPlace++);
         juce::String pinnedName;
         if (const char *seqName = sequence->getName())
           pinnedName = juce::String::fromUTF8(seqName).trim();
@@ -1824,6 +1826,9 @@ void PitchNetAudioProcessorEditor::setupHostTransportUiSync(
       view->updateHostTimelineState(hostState.tempo.bpm,
                                     hostState.tempo.timeSigNumerator,
                                     hostState.tempo.timeSigDenominator);
+
+  if (hostState.position.hasTimeInSeconds)
+    mainView->updatePlaybackPosition(hostState.position.timeInSeconds);
 
   syncHostLoopSnapshotFromPlayHead();
 }

@@ -328,6 +328,8 @@ juce::var ProjectSerializer::toJson(const Project& project,
     obj->setProperty("projectKeyMode", static_cast<int>(project.getProjectKeyMode()));
     obj->setProperty("projectKeyInitialized", project.getMacroParameters()->projectKeyInitialized);
     obj->setProperty("pitchReferenceHz", project.getPitchReferenceHz());
+    obj->setProperty("tuningFound", project.getMacroParameters()->tuningFound);
+    obj->setProperty("tuningChosen", project.getMacroParameters()->tuningChosen);
     obj->setProperty("scaleTuning", static_cast<int>(project.getScaleTuning()));
     obj->setProperty("snapToSemitones", project.getSnapToSemitonesFor(false));
     obj->setProperty("snapToSemitonesPolyphonic", project.getSnapToSemitonesFor(true));
@@ -507,6 +509,10 @@ bool ProjectSerializer::fromJson(Project& project, const juce::var& json) {
             ? static_cast<ScaleMode>(detectedMode) : ScaleMode::Major);
     project.setUseProjectKey(static_cast<bool>(json.getProperty("useProjectKey", true)));
     project.setPitchReferenceHz(static_cast<int>(json.getProperty("pitchReferenceHz", 440)));
+    project.getMacroParameters()->tuningFound = static_cast<bool>(json.getProperty("tuningFound", false));
+    // Saved before the tuning was found by itself: one other than 440 was set by hand.
+    project.getMacroParameters()->tuningChosen = static_cast<bool>(
+        json.getProperty("tuningChosen", project.getPitchReferenceHz() != 440));
     project.setScaleTuning(static_cast<ScaleTuning>(juce::jlimit(0, static_cast<int>(ScaleTuning::Meantone),
         static_cast<int>(json.getProperty("scaleTuning", 0)))));
     project.setSnapToSemitonesFor(false, static_cast<bool>(

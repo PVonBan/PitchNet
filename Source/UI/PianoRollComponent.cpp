@@ -1231,9 +1231,6 @@ void PianoRollComponent::drawPinnedTrackNotes(
   if (!pinnedLayer.isValid() || !(key == pinnedLayerKey))
   {
     pinnedLayerKey = key;
-    // Bodies first, into their own image, so they can be dimmed exactly like
-    // inactive regions; the outlines then go on top at full strength.
-    juce::Image bodies(juce::Image::ARGB, key.width, key.height, true);
     pinnedLayer = juce::Image(juce::Image::ARGB, key.width, key.height, true);
 
     const double visibleHostStart =
@@ -1244,9 +1241,10 @@ void PianoRollComponent::drawPinnedTrackNotes(
         (MAX_MIDI_NOTE - MIN_MIDI_NOTE + 1) * pixelsPerSemitone;
     const double savedScrollX = coordMapper->getScrollX();
 
-    const auto drawPass = [&](juce::Image &target, bool outlines)
+    // Filled and outlined in the track's colour: the canvas behind them and the
+    // active track's notes are both of other colours.
     {
-      juce::Graphics lg(target);
+      juce::Graphics lg(pinnedLayer);
       for (const auto &region : *regionPreviews)
       {
         if (!region.pinned || region.project == nullptr ||
@@ -1276,33 +1274,19 @@ void PianoRollComponent::drawPinnedTrackNotes(
         if (region.project->isPolyphonic())
         {
           previewPolyphonicLayer->setOutlineColour(
-              outlines ? std::optional<juce::Colour>(region.outlineColour)
-                       : std::nullopt);
+              region.outlineColour);
           previewPolyphonicLayer->setProject(region.project.get());
           previewPolyphonicLayer->draw(lg, getWidth());
           continue;
         }
         previewNoteRenderer->setProject(region.project.get());
-        previewNoteRenderer->setFillBodies(!outlines);
+        previewNoteRenderer->setFillBodies(false);
         previewNoteRenderer->setOutlineColour(
-            outlines ? std::optional<juce::Colour>(region.outlineColour)
-                     : std::nullopt);
+            region.outlineColour);
         previewNoteRenderer->draw(lg, NoteRenderer::Pass::Body, false,
                                   getWidth());
       }
-    };
-
-    drawPass(bodies, false);
-    bodies.desaturate();
-    {
-      // Darker than inactive regions (0.6), so pinned notes read as
-      // background reference; the outline stays at full strength.
-      constexpr float pinnedBodyOpacity = 0.35f;
-      juce::Graphics lg(pinnedLayer);
-      lg.setOpacity(pinnedBodyOpacity);
-      lg.drawImageAt(bodies, 0, 0);
     }
-    drawPass(pinnedLayer, true);
 
     coordMapper->setScrollX(savedScrollX);
     previewPolyphonicLayer->setProject(nullptr);
@@ -2045,7 +2029,33 @@ void PianoRollComponent::drawPianoKeys(juce::Graphics &g)
   pianoKeysRenderer->draw(g, getHeight(), horizontalScrollBarSize,
                           activeScaleMode, activeScaleRootNote,
                           ScaleUtils::getReferenceOffsetSemitones(
-                              pitchReferenceHz));
+                              pitchReferenceHz),
+                          selectedKeys());
+}
+
+std::set<int> PianoRollComponent::selectedKeys() const
+{
+  std::set<int> keys;
+  if (project == nullptr)
+    return keys;
+  const float offset = ScaleUtils::getReferenceOffsetSemitones(pitchReferenceHz);
+  const auto add = [&](float midi) { keys.insert(juce::roundToInt(midi - offset)); };
+  if (project->isPolyphonic())
+  {
+    if (const auto take = project->getPolyphonicTake(); take != nullptr && take->analysis != nullptr)
+      for (const int index : polyphonicLayer->getSelection())
+        if (index >= 0 && index < static_cast<int>(take->analysis->notes.size()))
+        {
+          const auto edit = project->getPolyphonicEdits().find(index);
+          add(take->analysis->notes[static_cast<size_t>(index)].medianMidi() +
+              (edit != project->getPolyphonicEdits().end() ? edit->second.semitones : 0.0f));
+        }
+  }
+  else
+    for (const auto &note : project->getNotes())
+      if (!note.isRest() && note.isSelected())
+        add(note.getAdjustedMidiNote());
+  return keys;
 }
 
 float PianoRollComponent::midiToY(float midiNote) const

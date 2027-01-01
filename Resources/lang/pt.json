@@ -456,7 +456,7 @@
   "quantize.time_amount": "Intensidade",
   "tooltip.selection_formant": "Formante\nSobe ou desce o timbre (o corpo) das notas selecionadas, em semitons, sem mudar a altura. Arraste, ou clique duas vezes para 0.",
   "scale.master_tuning": "Afinação mestra",
-  "scale.detect_tuning": "Detectar nesta gravação",
+  "scale.tuning_automatic": "Automática (a partir das notas)",
   "scale.tuning": "Afinação da escala",
   "scale.tuning_equal": "Igual",
   "scale.tuning_just": "Justa",

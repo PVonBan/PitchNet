@@ -137,6 +137,11 @@ target_link_libraries(TrackUndoTests PRIVATE pitchnet_core)
 target_compile_features(TrackUndoTests PRIVATE cxx_std_17)
 add_test(NAME TrackUndoTests COMMAND TrackUndoTests)
 
+add_executable(TrackListTests TrackListTests.cpp)
+target_link_libraries(TrackListTests PRIVATE pitchnet_ui)
+target_compile_features(TrackListTests PRIVATE cxx_std_17)
+add_test(NAME TrackListTests COMMAND TrackListTests)
+
 add_executable(TrackGestureTests TrackGestureTests.cpp)
 target_link_libraries(TrackGestureTests PRIVATE pitchnet_ui)
 target_compile_features(TrackGestureTests PRIVATE cxx_std_17)

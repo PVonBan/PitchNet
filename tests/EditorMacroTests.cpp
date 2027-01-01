@@ -269,6 +269,32 @@ void polyphonicMacros()
     const int hz = detectReferenceHz(project);
     std::cout << "tuning found: " << hz << " Hz\n";
     CHECK(hz >= 444 && hz <= 447);
+    {
+        // found by itself, once; one the user sets stays
+        auto& shared = *project.getMacroParameters();
+        const auto before = shared;
+        shared.tuningFound = shared.tuningChosen = false;
+        findTuning(project);
+        CHECK(project.getPitchReferenceHz() == hz && shared.tuningFound);
+        project.setPitchReferenceHz(440);
+        findTuning(project);
+        CHECK(project.getPitchReferenceHz() == 440);
+        shared.tuningFound = false; shared.tuningChosen = true;
+        findTuning(project);
+        CHECK(project.getPitchReferenceHz() == 440);
+        // a voice a few cents under A 440 is a singer, not a tuning
+        Project voice;
+        for (int i = 0; i < 40; ++i)
+            voice.addNote(Note(i * 20, i * 20 + 18, 60.0f + static_cast<float>(i % 7) - 0.07f));
+        findTuning(voice);
+        CHECK(voice.getPitchReferenceHz() == 440);
+        Project low;
+        for (int i = 0; i < 40; ++i)
+            low.addNote(Note(i * 20, i * 20 + 18, 60.0f + static_cast<float>(i % 7) - 0.32f));
+        findTuning(low);
+        CHECK(low.getPitchReferenceHz() == 432);
+        shared = before;
+    }
 
     editor.settle("1 chords");
     // Command-A, then the pitch macro: every note in tune, one undo step
@@ -567,7 +593,7 @@ void narrowWindow()
             for (size_t b = a + 1; b < shown.size(); ++b)
                 if (shown[a]->getBounds().intersects(shown[b]->getBounds()))
                 {
-                    std::cout << "at " << width << ": " << shown[a]->getTitle() << " over " << shown[b]->getTitle() << "\n";
+                    std::cout << "at " << width << ": " << shown[a]->getTitle() << " " << shown[a]->getBounds().toString() << " over " << shown[b]->getTitle() << " " << shown[b]->getBounds().toString() << "\n";
                     CHECK(false);
                 }
     }

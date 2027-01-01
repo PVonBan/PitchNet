@@ -457,7 +457,7 @@
   "quantize.time_amount": "Интенсивность",
   "tooltip.selection_formant": "Форманта\nСдвигает тембр (корпус) выбранных нот вверх или вниз в полутонах, не меняя высоты. Перетащите или дважды щёлкните для 0.",
   "scale.master_tuning": "Общий строй",
-  "scale.detect_tuning": "Определить по этой записи",
+  "scale.tuning_automatic": "Автоматически (по нотам)",
   "scale.tuning": "Строй звукоряда",
   "scale.tuning_equal": "Равномерный",
   "scale.tuning_just": "Чистый",

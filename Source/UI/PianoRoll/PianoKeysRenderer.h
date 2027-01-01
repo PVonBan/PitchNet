@@ -3,9 +3,11 @@
 #include "../../JuceHeader.h"
 #include "../../Models/Project.h"
 #include "CoordinateMapper.h"
+#include <set>
 
 /**
- * Draws the left-gutter piano keys panel with scale-aware neutral shading.
+ * Draws the left-gutter piano keys panel with scale-aware neutral shading,
+ * the keys of the selected notes lit.
  * Stateless beyond the CoordinateMapper pointer; the component owns the
  * scale-mode state and resolves preview vs selected before passing it in.
  */
@@ -21,7 +23,8 @@ public:
             int scrollBarSize,
             ScaleMode activeScaleMode,
             int activeScaleRootNote,
-            float pitchAxisOffsetSemitones);
+            float pitchAxisOffsetSemitones,
+            const std::set<int> &selectedKeys = {});
 
 private:
   CoordinateMapper *coordMapper = nullptr;

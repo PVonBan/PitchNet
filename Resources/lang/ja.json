@@ -454,7 +454,7 @@
   "quantize.time_amount": "強さ",
   "tooltip.selection_formant": "フォルマント\n選択したノートの音色（胴鳴り）を、ピッチを変えずに半音単位で上下します。ドラッグで調整、ダブルクリックで0。",
   "scale.master_tuning": "マスターチューニング",
-  "scale.detect_tuning": "この録音から検出",
+  "scale.tuning_automatic": "自動（ノートから検出）",
   "scale.tuning": "スケールチューニング",
   "scale.tuning_equal": "平均律",
   "scale.tuning_just": "純正律",

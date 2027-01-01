@@ -258,6 +258,12 @@ void ToolbarComponent::paint(juce::Graphics &g)
         g.setColour(juce::Colour(0xFF191818u));
         g.fillRoundedRectangle(assignCapsuleBounds.toFloat(), 8.0f);
     }
+
+    if (!macroCapsuleBounds.isEmpty())
+    {
+        g.setColour(juce::Colour(0xFF191818u));
+        g.fillRoundedRectangle(macroCapsuleBounds.toFloat(), 8.0f);
+    }
 }
 
 void ToolbarComponent::resized()
@@ -322,34 +328,15 @@ void ToolbarComponent::resized()
                              capsuleY + (capsuleH - rightButtonSize) / 2,
                              rightButtonSize, rightButtonSize);
 
-    // the three macros side by side, as in Melodyne: pitch, time, level; then the notes' fades and attack
-    auto shapeArea = rightSection.removeFromRight(rightButtonSize);
-    shapeButton.setBounds(shapeArea.getRight() - rightButtonSize - 6,
-                          capsuleY + (capsuleH - rightButtonSize) / 2,
-                          rightButtonSize, rightButtonSize);
-    auto levelMacroArea = rightSection.removeFromRight(rightButtonSize);
-    levelMacroButton.setBounds(levelMacroArea.getRight() - rightButtonSize - 6,
-                               capsuleY + (capsuleH - rightButtonSize) / 2,
-                               rightButtonSize, rightButtonSize);
-    auto timeMacroArea = rightSection.removeFromRight(rightButtonSize);
-    timeMacroButton.setBounds(timeMacroArea.getRight() - rightButtonSize - 6,
-                              capsuleY + (capsuleH - rightButtonSize) / 2,
-                              rightButtonSize, rightButtonSize);
-    auto quantizeBtnArea = rightSection.removeFromRight(rightButtonSize);
-    quantizeButton.setBounds(quantizeBtnArea.getRight() - rightButtonSize - 6,
-                             capsuleY + (capsuleH - rightButtonSize) / 2,
-                             rightButtonSize, rightButtonSize);
-
     const int scaleButtonWidth = scaleSelectionButton.getPreferredWidth();
-    constexpr int scaleQuantizeGap = 11;
-    // The same gap to whichever icon is next to it.
-    const int scaleRight = quantizeButton.getX() - scaleQuantizeGap;
+    constexpr int scaleGap = 11; // to the icon right of it
+    const int scaleRight = auditionButton.getX() - scaleGap;
     scaleSelectionButton.setBounds(
         scaleRight - scaleButtonWidth,
         capsuleY + (capsuleH - 26) / 2,
         scaleButtonWidth, 26);
 
-    // Keep the edit tools centered in the toolbar.
+    // The edit tools, and the macros right of them, are centred together.
     const int editToolGap = 6;
     const int editToolPad = 15;
     const int editToolSlotSize = 22;
@@ -364,11 +351,20 @@ void ToolbarComponent::resized()
     const int transportEnd = logoRight + 19 + (leftPanelAvailable ? 39 + 6 : 0)
                              + 30 + ((recordButton.isVisible() ? 5 : 4) - 1) * 28 + 9 * 2 + 6;
     const int groupLeft = transportEnd + 8;
-    const int groupRight = scaleSelectionButton.getX() - 8 - (editToolsVisible ? 0 : 6 + 38);
+    constexpr int groupGap = 6;
+    // what stands right of the tools: a polyphonic take's assignment toggle, and the macros (closer together in a narrow window)
+    const int toToggle = editToolsVisible ? 0 : groupGap + 38;
+    const int leastGroup = editToolsVisible ? editToolGroupWidth : selectionBar.getLeastWidth();
+    const int macroRoom = scaleSelectionButton.getX() - 8 - groupLeft - leastGroup - toToggle - groupGap;
+    const int macroSlot = juce::jlimit(24, 32, (macroRoom - 4) / 4);
+    const int macroPad = juce::jlimit(2, 7, (macroRoom - macroSlot * 4) / 2);
+    const int macroWidth = macroSlot * 4 + macroPad * 2;
+    const int besideTools = toToggle + groupGap + macroWidth;
+    const int groupRight = scaleSelectionButton.getX() - 8 - besideTools;
     const int groupWidth = editToolsVisible ? editToolGroupWidth
                                             : juce::jlimit(selectionBar.getLeastWidth(), selectionBar.getPreferredWidth(),
                                                            groupRight - groupLeft);
-    const int editToolGroupX = std::max(groupLeft, std::min(fullToolbarBounds.getCentreX() - groupWidth / 2,
+    const int editToolGroupX = std::max(groupLeft, std::min(fullToolbarBounds.getCentreX() - (groupWidth + besideTools) / 2,
                                                             groupRight - groupWidth));
     const int editToolGroupY = yOffset + (contentH - editToolGroupHeight) / 2;
     toolContainerBounds = {editToolGroupX, editToolGroupY,
@@ -399,6 +395,17 @@ void ToolbarComponent::resized()
     else
     {
         assignCapsuleBounds = {};
+    }
+    // The macros, side by side as in Melodyne: pitch, time, level; then the notes' fades and attack.
+    macroCapsuleBounds = {(assignCapsuleBounds.isEmpty() ? toolContainerBounds : assignCapsuleBounds).getRight() + groupGap,
+                          toolContainerBounds.getY(), macroWidth, toolContainerBounds.getHeight()};
+    int macroX = macroCapsuleBounds.getX() + macroPad;
+    for (auto *button : {&quantizeButton, &timeMacroButton, &levelMacroButton, &shapeButton})
+    {
+        const int width = juce::jmin(rightButtonSize, macroSlot);
+        button->setBounds(macroX + (macroSlot - width) / 2,
+                          macroCapsuleBounds.getCentreY() - rightButtonSize / 2, width, rightButtonSize);
+        macroX += macroSlot;
     }
     candidateSlider.setVisible(assigning);
     int editToolX = modeArea.getX() + editToolPad;
@@ -461,7 +468,6 @@ void ToolbarComponent::resized()
     int capsuleX = firstGroupX;
     if (leftPanelAvailable)
     {
-        constexpr int groupGap = 6;
         const int leftGroupW = transportSlotSize + transportPad * 2 + 6 - 15;
         leftPanelCapsuleBounds = {firstGroupX, transportCapsuleY,
                                   leftGroupW, transportCapsuleH};

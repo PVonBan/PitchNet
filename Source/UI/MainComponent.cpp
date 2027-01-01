@@ -962,7 +962,7 @@ MainComponent::MainComponent(bool enableAudioDevice)
 
   // Add parameter panel to workspace.
   workspace.addPanel("parameters", TR("panel.parameters"), &parameterPanel,
-                     false);
+                     settingsManager->getParametersPanelVisible());
 
   // Left side panel (slides in from the left, same width as the right panel).
   workspace.setLeftPanelContent("tracks", TR("panel.tracks"), &trackListPanel);
@@ -1173,6 +1173,8 @@ MainComponent::MainComponent(bool enableAudioDevice)
       pianoRoll.grabKeyboardFocus();
 
     workspace.showPanel("parameters", visible);
+    settingsManager->setParametersPanelVisible(visible);
+    settingsManager->saveConfig();
     if (!manageFocus || !visible)
       return;
     auto safeThis = juce::Component::SafePointer<MainComponent>(this);
@@ -1189,6 +1191,8 @@ MainComponent::MainComponent(bool enableAudioDevice)
   toolbar.onToggleLeftPanel = [this](bool visible)
   {
     workspace.showLeftPanel(visible);
+    settingsManager->setTracksPanelVisible(visible);
+    settingsManager->saveConfig();
     if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
       return;
     auto safeThis = juce::Component::SafePointer<MainComponent>(this);
@@ -2120,7 +2124,9 @@ void MainComponent::timerCallback()
       const bool suppressPlaybackFollow =
           juce::Time::getMillisecondCounterHiRes() <
           suppressPlaybackFollowUntilMs;
-      if (isPlaying && toolbar.isFollowPlayback() && !suppressPlaybackFollow)
+      const bool follow = isPlaying ? !suppressPlaybackFollow
+                                    : std::exchange(hostCursorMoved, false);
+      if (follow && toolbar.isFollowPlayback())
       {
         float cursorX =
             static_cast<float>(position * pianoRoll.getPixelsPerSecond());
@@ -5348,6 +5354,11 @@ void MainComponent::focusTimelineRange(double startSeconds, double endSeconds)
 {
   const double start = std::max(pianoRoll.getTimelineStart(), startSeconds);
   const double end = std::max(start, endSeconds);
+  // Opened where the host's playhead is, when that is inside what is shown. A
+  // host that has not said where it is yet may a moment later.
+  focusedRange = {start, end};
+  if (showHostCursor())
+    return;
   const double pixelsPerSecond = pianoRoll.getPixelsPerSecond();
   const int visibleWidth = pianoRoll.getVisibleContentWidth();
   if (pixelsPerSecond <= 0.0 || visibleWidth <= 0)
@@ -5371,6 +5382,22 @@ void MainComponent::focusTimelineRange(double startSeconds, double endSeconds)
   // short moment, even if the transport is running elsewhere.
   suppressPlaybackFollowUntilMs =
       juce::Time::getMillisecondCounterHiRes() + 1200.0;
+}
+
+bool MainComponent::showHostCursor()
+{
+  if (!isPluginMode() || !hostPosition.has_value())
+    return false;
+  const double at = pianoRoll.timelineToProject(*hostPosition);
+  const int visibleWidth = pianoRoll.getVisibleContentWidth();
+  if (at < focusedRange.getStart() || at >= focusedRange.getEnd() ||
+      visibleWidth <= 0)
+    return false;
+  pianoRoll.setCursorTime(at);
+  toolbar.setCurrentTime(at);
+  pianoRoll.setScrollX(at * pianoRoll.getPixelsPerSecond() - visibleWidth * 0.3);
+  pianoRollView.repaintOverviewViewport();
+  return true;
 }
 
 void MainComponent::updatePlaybackPosition(double timeSeconds)
@@ -5405,6 +5432,13 @@ void MainComponent::updatePlaybackPositionFromRenderer(double timeSeconds)
 
 void MainComponent::applyHostPlaybackPosition(double timeSeconds)
 {
+  const bool firstHeard = !hostPosition.has_value();
+  const bool movedWhileStopped =
+      !isPlaying && !firstHeard && std::abs(*hostPosition - timeSeconds) > 1.0e-3;
+  hostPosition = timeSeconds;
+  if (firstHeard)
+    showHostCursor();
+  hostCursorMoved = hostCursorMoved || movedWhileStopped;
 
   // The host reports transport position on ITS timeline; everything below is
   // in project time. Convert here, at the boundary. Do not clamp before the
@@ -5746,8 +5780,9 @@ void MainComponent::setTrackViewModeAvailable(bool available) {
   toolbar.setTrackViewAvailable(available);
   // The left side panel is ARA only, like the Clip / Track toggle.
   toolbar.setLeftPanelAvailable(available);
-  if (!available)
-    workspace.showLeftPanel(false);
+  workspace.showLeftPanel(available && settingsManager != nullptr &&
+                              settingsManager->getTracksPanelVisible(),
+                          false);
   pianoRollView.setTrackViewModeAvailable(available);
   const bool track = available && settingsManager != nullptr &&
                      settingsManager->getTrackViewMode();

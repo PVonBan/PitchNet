@@ -138,13 +138,13 @@ void ScaleSelectionControl::showPopup()
     tuningMenu.setLookAndFeel(lookAndFeel);
     scaleTuningMenu.setLookAndFeel(lookAndFeel);
     const int referenceHz = project->getPitchReferenceHz();
-    tuningMenu.addItem(kDetectTuningId, TR("scale.detect_tuning"));
+    tuningMenu.addItem(kDetectTuningId, TR("scale.tuning_automatic"), true, !project->getMacroParameters()->tuningChosen);
     tuningMenu.addSeparator();
     for (int hz = 430; hz <= 446; ++hz)
         if (hz == 432 || hz >= 436 || hz == referenceHz)
-            tuningMenu.addItem(kTuningBaseId + hz, "A4 = " + juce::String(hz) + " Hz", true, hz == referenceHz);
+            tuningMenu.addItem(kTuningBaseId + hz, "A4 = " + juce::String(hz) + " Hz", true, hz == referenceHz && project->getMacroParameters()->tuningChosen);
     if (referenceHz < 430 || referenceHz > 446)
-        tuningMenu.addItem(kTuningBaseId + referenceHz, "A4 = " + juce::String(referenceHz) + " Hz", true, true);
+        tuningMenu.addItem(kTuningBaseId + referenceHz, "A4 = " + juce::String(referenceHz) + " Hz", true, project->getMacroParameters()->tuningChosen);
     for (size_t i = 0; i < kTuningKeys.size(); ++i)
         scaleTuningMenu.addItem(kScaleTuningBaseId + static_cast<int>(i), TR(kTuningKeys[i]), true,
                                 static_cast<int>(project->getScaleTuning()) == static_cast<int>(i));
@@ -184,8 +184,14 @@ void ScaleSelectionControl::showPopup()
             }
             if (result == kDetectTuningId)
             {
-                if (safeThis->project != nullptr)
-                    safeThis->setMasterTuning(CorrectionMacros::detectReferenceHz(*safeThis->project));
+                if (auto* take = safeThis->project; take != nullptr)
+                {
+                    auto& shared = *take->getMacroParameters();
+                    shared.tuningFound = shared.tuningChosen = false;
+                    take->setPitchReferenceHz(440); // unless the take says otherwise
+                    CorrectionMacros::findTuning(*take);
+                    safeThis->tuningChanged();
+                }
                 return;
             }
             if (result >= kScaleTuningBaseId && result < kScaleTuningBaseId + static_cast<int>(kTuningKeys.size()))
@@ -223,6 +229,12 @@ void ScaleSelectionControl::setMasterTuning(int hz)
     if (project == nullptr)
         return;
     project->setPitchReferenceHz(hz);
+    project->getMacroParameters()->tuningChosen = true;
+    tuningChanged();
+}
+
+void ScaleSelectionControl::tuningChanged()
+{
     refreshLabel();
     if (onTuningChanged)
         onTuningChanged();

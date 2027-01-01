@@ -36,6 +36,7 @@ public:
 private:
     void refreshLabel();
     void setMasterTuning(int hz);
+    void tuningChanged();
     void setScaleTuning(ScaleTuning tuning);
 
     Project* project = nullptr;

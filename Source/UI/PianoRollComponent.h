@@ -351,6 +351,8 @@ private:
   void drawNotes(juce::Graphics &g, NoteRenderPass pass);
   void drawPitchCurves(juce::Graphics &g);
   void drawPianoKeys(juce::Graphics &g);
+  // The keys the selected notes are on, for the pitch list.
+  std::set<int> selectedKeys() const;
   void drawSelectionRect(juce::Graphics &g); // Box selection rectangle
   // A polyphonic take's right-click menu: Restore Original for the selection.
   void showPolyphonicMenu(float worldX, float worldY);
@@ -397,7 +399,7 @@ private:
   void drawRegionPreviews(juce::Graphics &g);
   // Track mode: inactive regions' notes and pitch curves, drawn with the same
   // renderers as the active region and then greyed.
-  // Notes of pinned tracks: inactive-region bodies, outlined in track colour.
+  // Notes of pinned tracks, in the track's colour.
   void drawPinnedTrackNotes(juce::Graphics &g,
                             const juce::Rectangle<int> &mainArea);
   void drawInactiveRegionEdits(juce::Graphics &g,

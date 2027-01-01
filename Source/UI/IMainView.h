@@ -67,9 +67,21 @@ constexpr juce::uint32 kDefaultTrackColour = 0xFFE6E6E6u;
 /** The colour a track is shown in, given the "Use DAW Track Color" switch. */
 inline juce::Colour resolveTrackColour(const MainViewTrackEntry &track,
                                        bool useDawTrackColour) {
-  return useDawTrackColour && track.hasHostColour
+  // (a host may send black for "none", which nothing can be read in here)
+  return useDawTrackColour && track.hasHostColour &&
+                 track.colour.getPerceivedBrightness() > 0.2f
              ? track.colour
              : juce::Colour(kDefaultTrackColour);
+}
+
+/** The colour a pinned track's notes are drawn in: the track's own where it is
+ *  one that stands out from the dark canvas, otherwise one of a few that are
+ *  neither the canvas's nor the notes' (blue to red), by the pin's place. */
+inline juce::Colour pinnedNotesColour(juce::Colour trackColour, int place) {
+  static const juce::uint32 others[] = {0xFFF2B134u, 0xFF4CC98Au, 0xFFFF8A3Du, 0xFFB7D84Bu};
+  if (trackColour.getSaturation() < 0.3f)
+    return juce::Colour(others[place % 4]);
+  return trackColour.withBrightness(juce::jmax(0.9f, trackColour.getBrightness()));
 }
 
 class IMainView {

@@ -36,6 +36,8 @@ struct ProjectSettings
         set(now.projectKeyMode, a.projectKeyMode, b.projectKeyMode);
         set(now.projectKeyInitialized, a.projectKeyInitialized, b.projectKeyInitialized);
         set(now.pitchReferenceHz, a.pitchReferenceHz, b.pitchReferenceHz);
+        set(now.tuningFound, a.tuningFound, b.tuningFound);
+        set(now.tuningChosen, a.tuningChosen, b.tuningChosen);
         set(now.timelineTempoBpm, a.timelineTempoBpm, b.timelineTempoBpm);
         set(now.timelineBeatNumerator, a.timelineBeatNumerator, b.timelineBeatNumerator);
         set(now.timelineBeatDenominator, a.timelineBeatDenominator, b.timelineBeatDenominator);

@@ -217,7 +217,7 @@ void WorkspaceComponent::refreshLeftPanelContentHeight()
         panel->refreshContentPreferredHeight();
 }
 
-void WorkspaceComponent::showLeftPanel(bool show)
+void WorkspaceComponent::showLeftPanel(bool show, bool animate)
 {
     if (show == leftPanelSlide.targetVisible && !leftPanelSlide.active)
         return;
@@ -226,7 +226,14 @@ void WorkspaceComponent::showLeftPanel(bool show)
     if (show)
         leftPanelContainer.setVisible(true);
 
-    startAnimationTimerIfNeeded();
+    if (animate)
+        startAnimationTimerIfNeeded();
+    else
+    {
+        leftPanelSlide.progress = show ? 1.0f : 0.0f;
+        leftPanelSlide.active = false;
+        leftPanelContainer.setVisible(show);
+    }
     resized();
     repaint();
 

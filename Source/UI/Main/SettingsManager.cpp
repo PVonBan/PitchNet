@@ -332,6 +332,12 @@ void SettingsManager::loadConfig()
         if (configObj->hasProperty("useDawTrackColour"))
           useDawTrackColour =
               static_cast<bool>(configObj->getProperty("useDawTrackColour"));
+        if (configObj->hasProperty("tracksPanelVisible"))
+          tracksPanelVisible =
+              static_cast<bool>(configObj->getProperty("tracksPanelVisible"));
+        if (configObj->hasProperty("parametersPanelVisible"))
+          parametersPanelVisible =
+              static_cast<bool>(configObj->getProperty("parametersPanelVisible"));
         if (configObj->hasProperty("liveAuditionEnabled"))
           liveAuditionEnabled =
               static_cast<bool>(configObj->getProperty("liveAuditionEnabled"));
@@ -392,6 +398,8 @@ void SettingsManager::saveConfig()
   config->setProperty("overviewVisible", overviewVisible);
   config->setProperty("trackViewMode", trackViewMode);
   config->setProperty("useDawTrackColour", useDawTrackColour);
+  config->setProperty("tracksPanelVisible", tracksPanelVisible);
+  config->setProperty("parametersPanelVisible", parametersPanelVisible);
   config->setProperty("showDeltaPitch", showDeltaPitch);
   config->setProperty("showBasePitch", showBasePitch);
   config->setProperty("showSegmentsDebug", showSegmentsDebug);
