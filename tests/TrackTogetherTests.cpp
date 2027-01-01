@@ -141,7 +141,7 @@ int main()
         roll.finishTrackGesture();
         return true;
     };
-    const auto onLead = at(framesToSeconds(80), 72), onPart = at(later + framesToSeconds(40), 76);
+    const auto onLead = at(framesToSeconds(95), 72), onPart = at(later + framesToSeconds(40), 76);
 
     // pinned only to look at: nothing reaches it
     roll.beginTrackGesture(event(roll, onPart));
