@@ -22,7 +22,8 @@ constexpr double kHeldPower = 0.8;       // ... of one that rings on from before
 constexpr double kRecentShare = 0.6;     // a note's weight falls to 1 - this share as its attack recedes ...
 constexpr double kRecentSeconds = 1.5;   // ... over this time: what is struck now outweighs what still rings
 constexpr double kOwnChordLead = 0.1;    // a note struck this soon before a beat or a chord belongs to it
-constexpr float kMelodyMidi = 72.0f;     // above C5, notes weigh less (a melody's passing notes are not the harmony)
+constexpr float kMelodyMidi = 72.0f;     // from C5 up, notes weigh less (a melody's passing notes are not the harmony) ...
+constexpr double kMelodyLess = 3.0;      // ... a third, and less the higher
 constexpr double kHeldBass = 0.3;        // a bass that only rings on weighs this much
 constexpr double kBassShare = 0.15;      // the lowest note above this share of the strongest is the bass
 constexpr double kMinGridSlice = 0.3;    // a faster beat is read two beats at a time
@@ -186,7 +187,7 @@ Slices share(const std::vector<ChordNote>& notes, const std::vector<double>& edg
     {
         if (!usable(n))
             continue;
-        const double high = 1.0 + std::max(0.0, static_cast<double>(n.midi - kMelodyMidi)) / 12.0;
+        const double high = n.midi < kMelodyMidi - 0.5f ? 1.0 : kMelodyLess * (1.0 + std::max(0.0, static_cast<double>(n.midi - kMelodyMidi)) / 12.0);
         Share shareOf;
         shareOf.own = sliceAt(n.startSeconds + kOwnChordLead);
         shareOf.pc = pitchClassOf(n.midi);
@@ -258,6 +259,8 @@ Stretch readStretch(const Slices& slices, size_t from, size_t to)
             }
         }
     Stretch out;
+    if (!(*std::max_element(struck.begin(), struck.end()) > 0.0))
+        std::swap(struck, held); // nothing new: what rings is the chord
     auto sorted = struck;
     std::sort(sorted.begin(), sorted.end());
     // against the two strongest: a bass struck on every beat is no measure for the rest

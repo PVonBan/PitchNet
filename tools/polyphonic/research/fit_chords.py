@@ -59,7 +59,7 @@ def slices(notes, step, origin):
     out = [[] for _ in range(k1 - k0)]
     for a, b, midi, level in notes:
         own = int(np.clip(np.searchsorted(edges, a + .1, 'right') - 1, 0, len(out) - 1))     # (struck just before a beat: that beat's)
-        high = 1 + max(0, midi - 72) / 12
+        high = 1 if midi < 71.5 else 3 * (1 + max(0, midi - 72) / 12)
         w, v = (level / peak) ** SHAPE['power'] / high, (level / peak) ** SHAPE['heldpower'] / high
         for s in range(int(np.clip(np.searchsorted(edges, a, 'right') - 1, 0, len(out) - 1)), len(out)):
             if edges[s] >= b:
@@ -83,13 +83,13 @@ def segment(out, a, longest):
             else:
                 held[pc] += v
                 low[round(midi)] += .3 * v
-        n = SHAPE['top']
-        top = max(np.sort(struck)[-n:].mean(), .5 * held.max())
+        new, old = (struck, held) if struck.max() > 0 else (held, struck)      # (nothing new: what rings is the chord)
+        top = max(np.sort(new)[-SHAPE['top']:].mean(), .5 * old.max())
         if top <= 0:
             yield s, None, None, -1, 0
             continue
-        ks = np.where(struck > 0, 1 + np.searchsorted(STRUCK[1:], struck / top, 'right'), 0)
-        kh = np.where(held > 0, 1 + np.searchsorted(HELD[1:], held / top, 'right'), 0)
+        ks = np.where(new > 0, 1 + np.searchsorted(STRUCK[1:], new / top, 'right'), 0)
+        kh = np.where(old > 0, 1 + np.searchsorted(HELD[1:], old / top, 'right'), 0)
         big = max(low.values())
         bass = min(m for m, w in low.items() if w >= .15 * big) % 12
         yield s, ks, kh, bass, struck.sum() + held.sum()
@@ -116,6 +116,8 @@ def random_takes(rng, count):
                 notes.append((a, t + d * ring, midi, 10 ** (rng.uniform(-10, 0) / 20)))
                 if rng.random() < .3 and d > 1:
                     notes.append((a + d / 2, t + d, midi, 10 ** (rng.uniform(-10, 0) / 20)))
+            if rng.random() < .08:                                          # a wrong note
+                notes.append((t + rng.uniform(0, d / 2), t + d, int(rng.integers(48, 84)), 10 ** (rng.uniform(-14, -3) / 20)))
             if melody:
                 m = t
                 while m < t + d:
@@ -217,7 +219,8 @@ def chords(notes, g, model, w):
 
 
 START = dict(size1=.5, size2=.5, rare1=1.0, rare2=1.0, plain1=.3, plain2=.3, bass1=1.0, bass2=1.0, cost=6.0, half=0.0, off=0.0)
-FLOOR = dict(root=.896, triad=.892, full=.786, bass=.925, change=.935)     # the reader before this one, on the same random chords: not to fall below
+MOST_OFF = 1.5      # more suits the takes here, and misses chords that come in on a weak beat (chord_names.cpp)
+FLOOR = dict(root=.89, triad=.86, full=.75, bass=.94, change=.935)     # the reader before this one, on the same random chords: not to fall below
 POOL = {}
 
 
@@ -294,6 +297,7 @@ if __name__ == '__main__':
                 # (and a few jumps: one knob at a time sticks where two have to move together)
                 for _ in range(40):
                     t = {k: max(0.0, v + float(order.normal()) * steps[k][-1] / (1 + turn)) if order.random() < .5 else v for k, v in w.items()}
+                    t['off'] = min(t['off'], MOST_OFF)
                     r = measure(pool, ['heard tune', 'true tune', 'random'], t)
                     if goal(r) > best + 1e-4:
                         best, w, res, moved = goal(r), t, r, True
@@ -301,7 +305,7 @@ if __name__ == '__main__':
                     for d in steps[k]:
                         for sign in (1, -1):
                             t = dict(w, **{k: w[k] + sign * d / (1 + turn * .7)})
-                            if min(t[x] for x in ('bass1', 'bass2', 'cost', 'half', 'off')) < 0:
+                            if min(t[x] for x in ('bass1', 'bass2', 'cost', 'half', 'off')) < 0 or t['off'] > MOST_OFF:
                                 continue
                             r = measure(pool, ['heard tune', 'true tune', 'random'], t)
                             if goal(r) > best + 1e-4:
