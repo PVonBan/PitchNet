@@ -146,7 +146,7 @@ def named_takes(rng, count, kinds, melody=False, wrong=0.0):
             for i in q:
                 if i == 7 and no5 or rng.random() < wrong:
                     continue
-                midi = 48 + (root + i) % 12 + (12 if rng.random() < .4 else 0)
+                midi = 36 + root if i == 0 else 48 + (root + i) % 12 + (12 if rng.random() < .4 else 0)
                 notes.append((t + rng.uniform(0, .03), t + d * rng.uniform(.8, 1.1), midi + 12 * (i > 12 and midi < 56), 10 ** (rng.uniform(-8, 0) / 20)))
             if rng.random() < wrong:
                 notes.append((t, t + d * .7, int(rng.integers(60, 84)), .4))
@@ -252,7 +252,7 @@ def chords(notes, g, model, w):
 START = dict(size1=.5, size2=.5, rare1=1.0, rare2=1.0, plain1=.3, plain2=.3, bass1=1.0, bass2=1.0, cost=6.0, half=0.0, off=0.0)
 MOST_OFF = 6.0
 NAMED = [('common', COMMON, False, 0.0), ('melody', COMMON, True, 0.0), ('rare', RARE, False, 0.0), ('wrong', COMMON, False, .1)]
-FLOOR = {('random', 'root'): 0.878, ('random', 'triad'): 0.856, ('random', 'full'): 0.741, ('random', 'exact'): 0.712, ('random', 'change'): 0.931, ('common', 'root'): 0.99, ('common', 'triad'): 0.99, ('common', 'full'): 0.983, ('common', 'exact'): 0.833, ('common', 'change'): 0.992, ('melody', 'root'): 0.864, ('melody', 'triad'): 0.874, ('melody', 'full'): 0.783, ('melody', 'exact'): 0.614, ('melody', 'change'): 0.916, ('rare', 'root'): 0.848, ('rare', 'triad'): 0.869, ('rare', 'full'): 0.821, ('rare', 'exact'): 0.72, ('rare', 'change'): 0.995, ('wrong', 'root'): 0.81, ('wrong', 'triad'): 0.8, ('wrong', 'full'): 0.705, ('wrong', 'exact'): 0.557, ('wrong', 'change'): 0.98}          # what the reader before this one gets on these: not to fall below
+FLOOR = {('random', 'root'): 0.878, ('random', 'triad'): 0.856, ('random', 'full'): 0.741, ('random', 'exact'): 0.712, ('random', 'change'): 0.931, ('common', 'root'): 0.997, ('common', 'triad'): 0.998, ('common', 'full'): 0.982, ('common', 'exact'): 0.977, ('common', 'change'): 0.988, ('melody', 'root'): 0.951, ('melody', 'triad'): 0.957, ('melody', 'full'): 0.807, ('melody', 'exact'): 0.803, ('melody', 'change'): 0.913, ('rare', 'root'): 0.906, ('rare', 'triad'): 0.922, ('rare', 'full'): 0.866, ('rare', 'exact'): 0.866, ('rare', 'change'): 0.998, ('wrong', 'root'): 0.884, ('wrong', 'triad'): 0.831, ('wrong', 'full'): 0.734, ('wrong', 'exact'): 0.729, ('wrong', 'change'): 0.981}          # what the reader before this one gets on these: not to fall below
 SEARCH = ['heard tune', 'true tune', 'random'] + [n[0] for n in NAMED]
 POOL = {}
 

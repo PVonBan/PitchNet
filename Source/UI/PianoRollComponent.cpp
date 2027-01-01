@@ -649,6 +649,7 @@ ChordLane::Grid PianoRollComponent::getChordGrid() const
   {
     grid.beatSeconds = getTimelineBeatSeconds();
     grid.originProjectSeconds = coordMapper->beatGridToProject(0.0);
+    grid.beatsPerBar = timelineBeatNumerator;
   }
   return grid;
 }

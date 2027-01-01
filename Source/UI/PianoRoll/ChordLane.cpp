@@ -113,6 +113,7 @@ const std::vector<polyphonic::ChordSpan> &ChordLane::getDetectedChords(const Gri
   polyphonic::ChordOptions options;
   options.beatSeconds = grid.beatSeconds;
   options.gridOriginSeconds = grid.originProjectSeconds;
+  options.beatsPerBar = grid.beatsPerBar;
   detected = polyphonic::detectChords(notes, options);
   flats = polyphonic::keyPrefersFlats(notes);
 
