@@ -21,7 +21,7 @@ STRUCK = np.array([0, .03, .08, .16, .3, .5, .75])      # bins of a pitch class'
 HELD = np.array([0, .05, .2])                           # ... of what rings on
 NS, NH = len(STRUCK) + 1, len(HELD) + 1
 LONGEST = 16
-SHAPE = dict(power=.5, tau=0.0, top=2, heldpower=.8)     # how a note weighs; tau: a struck note counts as an event, in full after about 2 tau (0: by its length)
+SHAPE = dict(power=.5, top=2, heldpower=.8)     # how a note weighs (chord_shapes.py); counting a struck note as an event, whatever its length, did not help
 
 
 def roles(tones):
@@ -60,7 +60,7 @@ def slices(notes, step, origin):
     for a, b, midi, level in notes:
         own = int(np.clip(np.searchsorted(edges, a + .1, 'right') - 1, 0, len(out) - 1))     # (struck just before a beat: that beat's)
         high = 1 + max(0, midi - 72) / 12
-        w, v, tau = (level / peak) ** SHAPE['power'] / high, (level / peak) ** SHAPE['heldpower'] / high, SHAPE['tau']
+        w, v = (level / peak) ** SHAPE['power'] / high, (level / peak) ** SHAPE['heldpower'] / high
         for s in range(int(np.clip(np.searchsorted(edges, a, 'right') - 1, 0, len(out) - 1)), len(out)):
             if edges[s] >= b:
                 break
@@ -68,7 +68,7 @@ def slices(notes, step, origin):
             if hi > lo:
                 mid = (lo + hi) / 2 - a
                 ring = (hi - lo) * (.4 + .6 * np.exp(-mid / 1.5))
-                out[max(s, own)].append((own, int(round(midi)) % 12, midi, w * (np.exp(-(lo - a) / tau) - np.exp(-(hi - a) / tau) if tau else ring), v * ring / step))
+                out[max(s, own)].append((own, int(round(midi)) % 12, midi, w * ring / step, v * ring / step))
     return edges, out
 
 
@@ -241,6 +241,20 @@ def show(name, res):
         print(f'   {k:14s}', '  '.join(f'{m} {100 * x:5.1f}' for m, x in v.items()), flush=True)
 
 
+def write_header(path, model, w):
+    f = lambda x: f'{x:.3f}f'
+    rows = ['// Made by tools/polyphonic/research/fit_chords.py: do not edit.', '#pragma once', '', 'namespace polyphonic', '{', 'namespace chordModel', '{',
+            '// Log chances against what any pitch class does on average: [role][struck bin][held bin], roles root, third, fifth, seventh, extension, outside']
+    for k, v in model.items():
+        name = k.capitalize()
+        rows.append(f'constexpr float k{name}Level[6][{NS}][{NH}] = {{')
+        rows += ['    {' + ', '.join('{' + ', '.join(f(x) for x in h) + '}' for h in r) + '},' for r in v[0]]
+        rows += ['};', f'constexpr float k{name}Bass[6] = {{' + ', '.join(f(x) for x in v[1]) + '};']
+    for k, v in w.items():
+        rows.append(f'constexpr double k{k[0].upper() + k[1:]} = {v:.4f};')
+    path.write_text('\n'.join(rows + ['} // namespace chordModel', '} // namespace polyphonic', '']))
+
+
 if __name__ == '__main__':
     p = argparse.ArgumentParser()
     p.add_argument('--data', required=True)
@@ -289,6 +303,7 @@ if __name__ == '__main__':
         if a.held:
             show('held back', measure(pool, [k + s for k in ('heard ', 'true ') for s in ('song', 'player', 'both')], w))
     model = POOL['model']
+    write_header(Path(a.work, 'PolyChordModel.h'), model, w)
     json.dump(dict(w=w, **{k: dict(level=v[0].tolist(), bass=v[1].tolist()) for k, v in model.items()}), open(Path(a.work, 'chords-fit.json'), 'w'))
     for k, v in model.items():
         print(k, 'level against chance, per role, struck bins, nothing held'); print(np.round(v[0][:, :, 0], 1)); print('bass', np.round(v[1], 2))

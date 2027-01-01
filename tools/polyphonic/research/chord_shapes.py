@@ -52,7 +52,7 @@ def run(shape):
 
 
 if __name__ == '__main__':
-    grid = [dict(power=x, tau=t, top=n, heldpower=h) for x in (.25, .5, .8) for t in (0, .05, .12, .3) for n in (1, 2, 3) for h in (.8,)]
+    grid = [dict(power=x, top=n, heldpower=h) for x in (.25, .5, .8) for n in (1, 2, 3) for h in (.5, .8)]
     with Pool(20) as pool:
         res = pool.map(run, grid, chunksize=1)
     for s, r in sorted(res, key=lambda v: -(v[1]['notes-mic'][0] + 2 * v[1]['notes-mic'][1] + .5 * v[1]['truth'][0] + v[1]['truth'][1] + v[1]['random'][1])):
