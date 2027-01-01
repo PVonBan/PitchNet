@@ -1435,7 +1435,11 @@ MainComponent::MainComponent(bool enableAudioDevice)
     bar.onShiftSemitones = [this](float semitones, bool fromCents)
     {
       if (!pianoRoll.isPolyphonicActive())
+      {
+        pianoRoll.shiftSelectedVocalNotes(semitones);
+        refreshPolyphonicSelectionBar();
         return;
+      }
       pianoRoll.getPolyphonicLayer().shiftSelectionSemitones(
           semitones, fromCents ? "Detune Notes" : "Transpose Notes");
       pianoRoll.repaint();
@@ -1444,7 +1448,11 @@ MainComponent::MainComponent(bool enableAudioDevice)
     bar.onFormantChanged = [this](float semitones)
     {
       if (!pianoRoll.isPolyphonicActive())
+      {
+        pianoRoll.setSelectedVocalFormant(semitones);
+        refreshPolyphonicSelectionBar();
         return;
+      }
       pianoRoll.getPolyphonicLayer().setSelectionFormant(semitones);
       pianoRoll.repaint();
       refreshPolyphonicSelectionBar();
@@ -1465,13 +1473,19 @@ MainComponent::MainComponent(bool enableAudioDevice)
     };
     bar.onPreviewEnd = [this]()
     {
+      if (!pianoRoll.isPolyphonicActive())
+        return;
       pianoRoll.getPolyphonicLayer().endPreview();
       pianoRoll.repaint();
     };
     bar.onLevelChanged = [this](float gainDb)
     {
       if (!pianoRoll.isPolyphonicActive())
+      {
+        pianoRoll.setSelectedVocalLevel(gainDb);
+        refreshPolyphonicSelectionBar();
         return;
+      }
       pianoRoll.getPolyphonicLayer().setSelectionGainDb(gainDb);
       pianoRoll.repaint();
       refreshPolyphonicSelectionBar();
@@ -2111,6 +2125,11 @@ void MainComponent::timerCallback()
 
   dispatchPendingDragAudition();
   refreshNoteAuditions();
+
+  // (a vocal's selection and values change in many places: followed here, and only when they differ)
+  if (screenReaderPollCounter % 6 == 0 && !pianoRoll.isPolyphonicActive() &&
+      !(pianoRoll.getVocalSelectionValues() == toolbar.getPolyphonicSelectionBar().getState()))
+    refreshPolyphonicSelectionBar();
 
   advanceHostPlaybackClock();
 
@@ -4022,6 +4041,8 @@ void MainComponent::refreshPolyphonicSelectionBar()
     state.levelDb = layer.getSelectionGainDb();
     state.formant = layer.getSelectionFormant();
   }
+  else
+    state = pianoRoll.getVocalSelectionValues();
   toolbar.getPolyphonicSelectionBar().setState(state);
 }
 

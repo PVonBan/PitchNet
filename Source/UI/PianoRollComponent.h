@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PolyphonicSelectionBar.h"
 #include "../Commands/CommandRunner.h"
 #include "../JuceHeader.h"
 #include "../Audio/IO/MidiReference.h"
@@ -635,6 +636,11 @@ public:
   void shareDetectedChords(bool chosen = false);
   void setShareChords(bool share) { shareChords = share; }
   std::function<void(bool)> onShareChordsChanged;
+  /** The selected vocal notes' pitch, level and formant, for the toolbar's boxes (PianoRollValues.cpp). */
+  PolyphonicSelectionBar::State getVocalSelectionValues() const;
+  void shiftSelectedVocalNotes(float semitones) { nudgeSelectedNotesBySemitones(semitones, false, true); }
+  void setSelectedVocalLevel(float gainDb);
+  void setSelectedVocalFormant(float semitones);
   /** The side panel's Show Chord Track. */
   void setChordTrackEnabled(bool enabled)
   {

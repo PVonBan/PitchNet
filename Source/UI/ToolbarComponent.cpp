@@ -252,6 +252,12 @@ void ToolbarComponent::paint(juce::Graphics &g)
         g.fillRoundedRectangle(toolContainerBounds.toFloat(), 8.0f);
     }
 
+    if (!valuesCapsuleBounds.isEmpty())
+    {
+        g.setColour(juce::Colour(0xFF191818u));
+        g.fillRoundedRectangle(valuesCapsuleBounds.toFloat(), 8.0f);
+    }
+
     // The note assignment toggle's capsule, right of the centre one.
     if (!assignCapsuleBounds.isEmpty())
     {
@@ -359,7 +365,11 @@ void ToolbarComponent::resized()
     const int macroSlot = juce::jlimit(24, 32, (macroRoom - 4) / 4);
     const int macroPad = juce::jlimit(2, 7, (macroRoom - macroSlot * 4) / 2);
     const int macroWidth = macroSlot * 4 + macroPad * 2;
-    const int besideTools = toToggle + groupGap + macroWidth;
+    // a vocal's selected notes' values, right of the macros: only where there is room for them
+    const int valuesRoom = scaleSelectionButton.getX() - 8 - groupLeft - editToolGroupWidth - 2 * groupGap - macroWidth;
+    const int valuesWidth = editToolsVisible && valuesRoom >= selectionBar.getLeastWidth()
+                                ? std::min(valuesRoom, selectionBar.getPreferredWidth()) : 0;
+    const int besideTools = toToggle + groupGap + macroWidth + (valuesWidth > 0 ? groupGap + valuesWidth : 0);
     const int groupRight = scaleSelectionButton.getX() - 8 - besideTools;
     const int groupWidth = editToolsVisible ? editToolGroupWidth
                                             : juce::jlimit(selectionBar.getLeastWidth(), selectionBar.getPreferredWidth(),
@@ -374,8 +384,7 @@ void ToolbarComponent::resized()
     // instead of the selection's Note / Cent / Level.
     const bool assigning = !editToolsVisible && noteAssignButton.getToggleState();
     const auto modeArea = toolContainerBounds;
-    selectionBar.setVisible(!editToolsVisible && !assigning);
-    selectionBar.setBounds(modeArea);
+    selectionBar.setVisible(editToolsVisible ? valuesWidth > 0 : !assigning);
     // The note assignment toggle (polyphonic takes): a capsule of its own just
     // right of the centre one, beside the tools and slider it brings up, in the
     // same place in every product (the left of the centre is the crowded half:
@@ -399,6 +408,10 @@ void ToolbarComponent::resized()
     // The macros, side by side as in Melodyne: pitch, time, level; then the notes' fades and attack.
     macroCapsuleBounds = {(assignCapsuleBounds.isEmpty() ? toolContainerBounds : assignCapsuleBounds).getRight() + groupGap,
                           toolContainerBounds.getY(), macroWidth, toolContainerBounds.getHeight()};
+    valuesCapsuleBounds = valuesWidth > 0 ? juce::Rectangle<int>(macroCapsuleBounds.getRight() + groupGap, toolContainerBounds.getY(),
+                                                                 valuesWidth, toolContainerBounds.getHeight())
+                                          : juce::Rectangle<int>();
+    selectionBar.setBounds(valuesWidth > 0 ? valuesCapsuleBounds : modeArea);
     int macroX = macroCapsuleBounds.getX() + macroPad;
     for (auto *button : {&quantizeButton, &timeMacroButton, &levelMacroButton, &shapeButton})
     {

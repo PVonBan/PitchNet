@@ -677,6 +677,39 @@ void sharedChordTrack()
     pitchnet_chords_connect(nullptr, nullptr);
 }
 
+/** A vocal's selected notes: their note, cents, level and formant shown in the toolbar, and typed there. */
+void vocalValues()
+{
+    Editor editor(vocalProject(), 1500);
+    auto& notes = editor.main.getProject()->getNotes();
+    auto& bar = editor.toolbar->getPolyphonicSelectionBar();
+    CHECK(bar.isVisible());
+    const auto box = [&](int i) -> juce::Slider& { return *dynamic_cast<juce::Slider*>(bar.getChildComponent(i)); };
+    notes[1].setMidiNote(65.0f);
+    notes[1].setSelected(true);
+    notes[2].setSelected(true);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(300); // the toolbar follows
+    CHECK(bar.getState().hasSelection && bar.getState().notesDiffer && !bar.getState().centsDiffer && bar.getState().midi == 65.0f);
+    editor.settle("32 two notes' values");
+    box(0).setValue(box(0).getValueFromText("E4"), juce::sendNotificationSync);
+    CHECK(std::abs(notes[1].getMidiNote() - 64.0f) < 0.001f && std::abs(notes[2].getMidiNote() - 61.0f) < 0.001f && notes[3].getMidiNote() == 62.0f);
+    box(1).setValue(box(1).getValueFromText("-25"), juce::sendNotificationSync);
+    CHECK(std::abs(notes[1].getMidiNote() - 63.75f) < 0.001f && std::abs(notes[2].getMidiNote() - 60.75f) < 0.001f);
+    const auto before = editor.main.getProject()->getAudioData().waveform;
+    box(2).setValue(box(2).getValueFromText("-6"), juce::sendNotificationSync);
+    CHECK(std::abs(notes[1].getVolumeDb() + 6.0f) < 0.05f && std::abs(notes[2].getVolumeDb() + 6.0f) < 0.05f);
+    box(3).setValue(box(3).getValueFromText("1.5"), juce::sendNotificationSync);
+    CHECK(std::abs(notes[1].getFormantShift() - 1.5f) < 0.05f && std::abs(notes[2].getFormantShift() - 1.5f) < 0.05f);
+    editor.settle("33 values typed");
+    for (int i = 0; i < 4; ++i)
+        editor.command(CommandIDs::undo);
+    auto& back = editor.main.getProject()->getNotes();
+    CHECK(back[1].getMidiNote() == 65.0f && back[2].getMidiNote() == 62.0f && back[1].getVolumeDb() == 0.0f && back[1].getFormantShift() == 0.0f);
+
+    Editor narrow(vocalProject(), 1000);
+    CHECK(!narrow.toolbar->getPolyphonicSelectionBar().isVisible()); // no room: the tools and macros come first
+}
+
 void vocalShape()
 {
     auto made = vocalProject();
@@ -741,6 +774,7 @@ int main()
     vocalTiming();
     vocalLeveling();
     vocalShape();
+    vocalValues();
     sharedChordTrack();
     drums();
     narrowWindow();

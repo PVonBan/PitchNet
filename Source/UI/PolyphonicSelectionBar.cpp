@@ -236,6 +236,7 @@ void PolyphonicSelectionBar::setState(const State &next)
     for (auto *box : {&noteBox, &centBox})
         box->setEnabled(state.hasSelection);
     levelBox.setEnabled(state.levelDb.has_value());
+    levelBox.setRange(state.vocal ? -60.0 : -24.0, state.vocal ? 24.0 : 12.0, 0.1);
     noteBox.setValue(state.hasSelection ? nearestNote() : 60, juce::dontSendNotification);
     centBox.setValue(state.hasSelection ? centsFromNearest() : 0, juce::dontSendNotification);
     const float level = state.levelDb && std::isfinite(*state.levelDb) ? *state.levelDb : 0.0f;

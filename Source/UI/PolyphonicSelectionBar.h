@@ -8,7 +8,8 @@
 
 /**
  * The selected polyphonic notes' Note, Cent and Level, in the centre of the
- * main toolbar (polyphonic takes only, where the vocal edit tools would be).
+ * main toolbar where the vocal edit tools would be; for a vocal, right of the
+ * tools and macros where the window has room.
  *
  *  - Note: the nearest semitone's name ("E4"). Drag it, type a name, or type
  *    +N / -N; every selected note moves by the same number of semitones.
@@ -39,7 +40,18 @@ public:
         bool centsDiffer = false;
         std::optional<float> levelDb; // nullopt: none; NaN: the notes differ
         std::optional<float> formant; // semitones; the same
+        bool vocal = false;           // a vocal's notes: their level reaches further
+
+        bool operator==(const State& o) const
+        {
+            const auto same = [](const std::optional<float>& a, const std::optional<float>& b) {
+                return a.has_value() == b.has_value() && (!a || *a == *b || (*a != *a && *b != *b));
+            };
+            return hasSelection == o.hasSelection && midi == o.midi && referenceHz == o.referenceHz && notesDiffer == o.notesDiffer
+                   && centsDiffer == o.centsDiffer && same(levelDb, o.levelDb) && same(formant, o.formant) && vocal == o.vocal;
+        }
     };
+    const State& getState() const { return state; }
     void setState(const State& state);
 
     /** Moves every selected note by this many semitones (cents / 100 for the Cent box). */
