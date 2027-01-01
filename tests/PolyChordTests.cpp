@@ -496,6 +496,17 @@ int main()
         auto ext = polyphonic::retuneToChord(analysis, edits, 0.0, 2.0, C, *polyphonic::parseChord("Cm9"));
         CHECK(ext.movedNotes == 3 && ext.missing == ((1u << 2) | (1u << 10)));
 
+        // The low note the only F: F A C typed Dm is D A F, all of it, not D A D.
+        {
+            polyphonic::Analysis bar;
+            bar.params = analysis.params;
+            std::swap(analysis.notes, bar.notes);
+            const int f3 = note(53, 0.0, 2.0), a3 = note(57, 0.0, 2.0), c4b = note(60, 0.0, 2.0);
+            std::swap(analysis.notes, bar.notes);
+            auto dm = polyphonic::retuneToChord(bar, {}, 0.0, 2.0, *polyphonic::parseChord("F"), *polyphonic::parseChord("Dm"));
+            CHECK(dm.edits[f3].semitones == -3.0f && dm.edits.count(a3) == 0 && dm.edits[c4b].semitones == 5.0f && dm.missing == 0);
+        }
+
         // C -> C7: nothing to move, the seventh reported missing.
         auto seventh = polyphonic::retuneToChord(analysis, edits, 0.0, 2.0, C, C7);
         CHECK(seventh.movedNotes == 0 && seventh.missing == (1u << 10) && seventh.edits == edits);

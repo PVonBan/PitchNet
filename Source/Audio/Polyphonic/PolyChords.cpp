@@ -882,17 +882,20 @@ ChordRetune retuneToChord(const Analysis& analysis, const std::map<int, NoteEdit
     for (const auto& t : tones)
         lowest = std::min(lowest, t.midi);
 
-    // What the bass then plays, the notes over it need not: theirs is the cheapest way to the rest (F A C to Dm under a D: the C goes
-    // to F, where the bass had it, and not to a second D).
+    // The note sent to the bass may have been the only one for a tone of the new chord (F A C to Dm: the F, now a D). Then the notes
+    // above find the way again, without the one the bass plays: the C goes to F, not to a second D.
     if (to.bass >= 0)
     {
         std::vector<int> above;
         for (const auto& t : tones)
             if (t.midi > lowest + 0.5f && std::find(above.begin(), above.end(), t.pc) == above.end())
                 above.push_back(t.pc);
-        if (!above.empty())
+        const int bass = ((to.bass - to.root) % 12 + 12) % 12;
+        unsigned played = 1u << bass;
+        for (const int pc : above)
+            played |= 1u << (((pc + motion[static_cast<size_t>(pc)] - to.root) % 12 + 12) % 12);
+        if (!above.empty() && (to.intervals & ~played & ~result.missing & 0xFFFu) != 0)
         {
-            const int bass = ((to.bass - to.root) % 12 + 12) % 12;
             const auto over = toneMotion(above, to, has(to.intervals, bass) ? static_cast<std::uint16_t>(1u << bass) : std::uint16_t{0},
                                          &result.missing);
             for (const int pc : above)
