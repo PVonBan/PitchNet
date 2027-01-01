@@ -142,7 +142,7 @@ def nearest(c):
 
 def learn(data, weight, beats):
     """Tables of log chances against what any pitch class does on average: level[role, struck bin, held bin], bass[role]. Of single beats, or of whole chords."""
-    level, bass = np.full((6, NS, NH), .5), np.full(6, 1.0)
+    level, bass = np.zeros((6, NS, NH)), np.full(6, 1.0)
     for (notes, ref, g), wt in zip(data, weight):
         edges, out = slices(notes, *g)
         for s, e, c in ref:
@@ -157,7 +157,8 @@ def learn(data, weight, beats):
                 if ks is not None:
                     np.add.at(level, (r, ks, kh), wt)
                     bass[r[low]] += wt
-    chance = level.sum(0) / level.sum()
+    chance = (level.sum(0) + .1) / (level.sum() + .1 * NS * NH)
+    level += 15 * chance              # (where there were few examples: says little)
     return np.log(level / level.sum((1, 2), keepdims=True) / chance), np.log(bass / bass.sum() * np.array([12, 12, 12, 6, 4, 2.4]))
 
 
@@ -245,6 +246,8 @@ def write_header(path, model, w):
     f = lambda x: f'{x:.3f}f'
     rows = ['// Made by tools/polyphonic/research/fit_chords.py: do not edit.', '#pragma once', '', 'namespace polyphonic', '{', 'namespace chordModel', '{',
             '// Log chances against what any pitch class does on average: [role][struck bin][held bin], roles root, third, fifth, seventh, extension, outside']
+    rows += [f'constexpr double kStruckEdges[{NS - 1}] = {{{", ".join(map(str, STRUCK))}}}; // bins: how far above 0 against the two strongest',
+             f'constexpr double kHeldEdges[{NH - 1}] = {{{", ".join(map(str, HELD))}}};']
     for k, v in model.items():
         name = k.capitalize()
         rows.append(f'constexpr float k{name}Level[6][{NS}][{NH}] = {{')
@@ -285,8 +288,15 @@ if __name__ == '__main__':
         if a.search:
             best = goal(res)
             steps = dict(size1=[.2, .4], size2=[.2, .5], rare1=[.3, .7], rare2=[.3, .7], plain1=[.2, .5], plain2=[.2, .5], bass1=[.4], bass2=[.3, .6], cost=[1.5, 4], half=[1, 3], off=[1, 3])
-            for turn in range(5):
+            order = np.random.default_rng(3)
+            for turn in range(6):
                 moved = False
+                # (and a few jumps: one knob at a time sticks where two have to move together)
+                for _ in range(40):
+                    t = {k: max(0.0, v + float(order.normal()) * steps[k][-1] / (1 + turn)) if order.random() < .5 else v for k, v in w.items()}
+                    r = measure(pool, ['heard tune', 'true tune', 'random'], t)
+                    if goal(r) > best + 1e-4:
+                        best, w, res, moved = goal(r), t, r, True
                 for k in w:
                     for d in steps[k]:
                         for sign in (1, -1):

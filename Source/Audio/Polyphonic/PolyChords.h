@@ -1,7 +1,6 @@
 #pragma once
 
 #include <array>
-#include <limits>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -11,19 +10,20 @@
 /**
  * Chord recognition for a polyphonic take, from its notes.
  *
- * The engine already knows every note's pitch and its level in every frame,
- * so the chords are read from the notes rather than from a chromagram of the
- * audio: each slice of time (a beat when there is a beat grid, a quarter of a
- * second otherwise) gets a pitch-class profile from the notes sounding in it,
- * weighted by their level, and a bass profile from the lowest of them. Each
- * slice is scored against chord templates (triads, sevenths, sixths,
- * suspensions, power chords) by cosine similarity, with a small prior per
- * chord quality and a term for the bass, and a Viterbi pass with a cost per
- * chord change picks the sequence (template matching with HMM smoothing, as in
- * Fujishima 1999 and Bello & Pickens 2005; on symbolic notes, cf. Pardo &
- * Birmingham 2002). A span whose bass is another chord tone is an inversion
- * (C/E). Note names are spelled with flats in flat keys (the key from the
- * Krumhansl-Kessler profiles over the whole take).
+ * The engine already knows every note's pitch and its level, so the chords are
+ * read from the notes rather than from a chromagram of the audio. Time is cut
+ * into slices (a beat when there is a beat grid, a quarter of a second
+ * otherwise), and each pitch class gets two weights in a slice: as struck
+ * there, and as still ringing from before. How likely each weight is for a
+ * chord's root, third, fifth, seventh, an extension, or a note outside the
+ * chord was measured on real guitar playing and on random chords
+ * (PolyChordModel.h, tools/polyphonic/research/fit_chords.py), and so was the
+ * bass. A Viterbi pass with a cost per chord change finds the stretches (cf.
+ * Bello & Pickens 2005; on symbolic notes, Pardo & Birmingham 2002); each
+ * stretch is then read again as a whole, where a note struck in it counts as
+ * struck however long ago. A stretch whose bass is another chord tone is an
+ * inversion (C/E). Note names are spelled with flats in flat keys (the key from
+ * the Krumhansl-Kessler profiles over the whole take).
  *
  * Free of JUCE so it can be unit tested on its own (tests/PolyChordTests.cpp).
  */
@@ -44,15 +44,8 @@ struct ChordNote
     double levelStepSeconds = 0.0;
     double gain = 1.0; // linear, from the note's gain edit
     // `levels` holds one constant level (the note's energy), not a measured
-    // envelope: where the note rings on into the next chord it is taken to
-    // fade, see tailFromSeconds.
+    // envelope.
     bool constantLevel = false;
-    // Where the note's own chord ends. Set by detectChords and chordsOver (any
-    // value given is replaced). A note without a measured envelope (empty or
-    // constant levels) counts in full up to there, and from there on, where it
-    // rings into the next chord, as fading steadily from its attack to -20 dB
-    // at its end, so a ringing chord does not colour the one struck over it.
-    double tailFromSeconds = std::numeric_limits<double>::infinity();
 };
 
 /** A chord symbol: root, bass and the intervals above the root. */
@@ -93,7 +86,8 @@ struct ChordOptions
     double beatSeconds = 0.0;
     double gridOriginSeconds = 0.0;
     double sliceSeconds = 0.25; // without a grid
-    double changeCost = 0.18;   // Viterbi cost of a chord change, in score units
+    double changeCost = 1.0;    // how readily chords change: twice as much, half as readily
+    int beatsPerBar = 4;        // in 4, chords change on the strong beats more readily
 };
 
 /** The take's chords, in time order; spans without a chord are left out. */

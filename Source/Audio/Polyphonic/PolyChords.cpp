@@ -1,5 +1,6 @@
 #include "PolyChords.h"
 
+#include "PolyChordModel.h"
 #include "PolyEngine.h"
 
 #include <algorithm>
@@ -15,22 +16,20 @@ namespace polyphonic
 namespace
 {
 constexpr int kNoChordState = -1;
-constexpr double kLevelExponent = 0.8;   // compresses levels a little, so a loud note does not drown the rest
+// How a note weighs in a stretch of time, as fit_chords.py measured it (the numbers and PolyChordModel.h belong together).
+constexpr double kStruckPower = 0.5;     // a struck note's level, compressed: a soft third is still the third
+constexpr double kHeldPower = 0.8;       // ... of one that rings on from before the stretch, and for the bass
 constexpr double kRecentShare = 0.6;     // a note's weight falls to 1 - this share as its attack recedes ...
 constexpr double kRecentSeconds = 1.5;   // ... over this time: what is struck now outweighs what still rings
-constexpr double kTailFloor = 0.1;       // a ringing note's tail fades to -20 dB at its end (-40 dB lost too much of
-                                         // the tones chords share and hold over; -12 dB no longer fades enough)
-constexpr double kOwnChordLead = 0.1;    // a note struck this soon before a chord belongs to it
+constexpr double kOwnChordLead = 0.1;    // a note struck this soon before a beat or a chord belongs to it
 constexpr float kMelodyMidi = 72.0f;     // above C5, notes weigh less (a melody's passing notes are not the harmony)
+constexpr double kHeldBass = 0.3;        // a bass that only rings on weighs this much
+constexpr double kBassShare = 0.15;      // the lowest note above this share of the strongest is the bass
 constexpr double kMinGridSlice = 0.3;    // a faster beat is read two beats at a time
 constexpr double kSignificant = 0.12;    // a pitch class counts at this share of the slice's strongest
 constexpr double kSilentShare = 0.02;    // a slice this far below the take's typical slice is silent
-constexpr double kUnnamed = 0.3;       // a tone outside a chord's name counts against the name from this share of the strongest
-constexpr double kColour = 0.15;        // each tone of a larger chord sounds at least this strongly against the slice's strongest
-constexpr double kNoChordSilent = 1.0;   // no-chord score of a silent slice
-constexpr double kNoChordSingle = 0.75;  // ... of a slice with one pitch class, where a chord scores at most ...
-constexpr double kSingleChordCap = 0.6;  // ... this: a passing melody note continues a chord, a lone line has none
-constexpr double kNoChordDefault = 0.35; // ... otherwise
+constexpr double kNoneSingle = 0.83;     // no chord, for a slice with one pitch class, in chord changes: a passing melody
+                                         // note continues a chord, a lone line has none
 
 std::uint16_t mask(std::initializer_list<int> intervals)
 {
@@ -123,14 +122,6 @@ int pitchClassOf(float midi)
     return ((m % 12) + 12) % 12;
 }
 
-struct Slice
-{
-    double start = 0.0, end = 0.0;
-    std::array<double, 12> chroma{};
-    std::array<double, 12> bass{}; // sums to 1 when anything sounds
-    double total = 0.0;
-};
-
 /** Slice boundaries over [first, last). */
 std::vector<double> boundaries(double first, double last, const ChordOptions& options)
 {
@@ -153,165 +144,242 @@ std::vector<double> boundaries(double first, double last, const ChordOptions& op
     return b;
 }
 
-/** Each slice's pitch-class and bass profiles. */
-std::vector<Slice> profile(const std::vector<ChordNote>& notes, const std::vector<double>& edges)
+/** What one note gives to one slice. */
+struct Share
 {
-    std::vector<Slice> slices(edges.size() > 1 ? edges.size() - 1 : 0);
-    for (size_t s = 0; s < slices.size(); ++s)
-    {
-        slices[s].start = edges[s];
-        slices[s].end = edges[s + 1];
-    }
+    int own = 0;           // the slice it was struck in (struck just before one: that one)
+    int pc = 0;
+    int midi = 0;
+    double struck = 0.0;   // its weight in a stretch that holds its attack ...
+    double held = 0.0;     // ... and in one it only rings into
+};
+
+using Slices = std::vector<std::vector<Share>>;
+
+Slices share(const std::vector<ChordNote>& notes, const std::vector<double>& edges)
+{
+    Slices slices(edges.size() > 1 ? edges.size() - 1 : 0);
     if (slices.empty())
         return slices;
-
+    auto usable = [](const ChordNote& n)
+    { return std::isfinite(n.midi) && std::isfinite(n.startSeconds) && std::isfinite(n.endSeconds) && n.endSeconds > n.startSeconds && n.gain > 0.0; };
+    const auto measured = [](const ChordNote& n) { return !n.levels.empty() && n.levelStepSeconds > 0.0; };
     double peak = 0.0;
     for (const auto& n : notes)
-        for (float v : n.levels)
-            if (std::isfinite(v))
-                peak = std::max(peak, static_cast<double>(v));
-    const double levelScale = peak > 0.0 ? 1.0 / peak : 1.0;
-
-    // per slice: (midi, weight) of each note sounding in it, for the bass
-    std::vector<std::vector<std::pair<float, double>>> sounding(slices.size());
-    // The slice a time falls in, by its edges: slices can be of any width
-    // (chordsOver's are the user's segmentation), so not by division.
-    auto sliceIndex = [&](double t)
-    {
-        const auto it = std::upper_bound(edges.begin(), edges.end(), t);
-        const auto k = static_cast<long>(it - edges.begin()) - 1;
-        return static_cast<int>(std::clamp(k, 0L, static_cast<long>(slices.size()) - 1));
-    };
+        if (usable(n))
+        {
+            if (!measured(n))
+                peak = std::max(peak, n.gain);
+            else
+                for (float v : n.levels)
+                    if (std::isfinite(v))
+                        peak = std::max(peak, n.gain * static_cast<double>(v));
+        }
+    if (!(peak > 0.0))
+        return slices;
+    // Slices can be of any width (chordsOver's are the user's), so a time is found among the edges, not by division.
+    const int last = static_cast<int>(slices.size()) - 1;
+    auto sliceAt = [&](double t)
+    { return std::clamp(static_cast<int>(std::upper_bound(edges.begin(), edges.end(), t) - edges.begin()) - 1, 0, last); };
 
     for (const auto& n : notes)
     {
-        if (!std::isfinite(n.midi) || !std::isfinite(n.startSeconds) || !std::isfinite(n.endSeconds)
-            || n.endSeconds <= n.startSeconds || !(n.gain > 0.0))
+        if (!usable(n))
             continue;
-        const int pc = pitchClassOf(n.midi);
-        const double gain = std::pow(n.gain, kLevelExponent)
-            / (1.0 + std::max(0.0, static_cast<double>(n.midi - kMelodyMidi)) / 12.0);
-        auto recency = [&](double t)
-        { return 1.0 - kRecentShare + kRecentShare * std::exp(-std::max(0.0, t - n.startSeconds) / kRecentSeconds); };
-        // Past its own chord, a note without a measured envelope fades.
-        const bool modelTail = n.levels.empty() || n.constantLevel;
-        auto tail = [&](double t)
+        const double high = 1.0 + std::max(0.0, static_cast<double>(n.midi - kMelodyMidi)) / 12.0;
+        Share shareOf;
+        shareOf.own = sliceAt(n.startSeconds + kOwnChordLead);
+        shareOf.pc = pitchClassOf(n.midi);
+        shareOf.midi = static_cast<int>(std::lround(n.midi));
+        const double level = (measured(n) ? static_cast<double>(n.levels.front()) : 1.0) * n.gain / peak;
+        for (int s = sliceAt(n.startSeconds); s <= last && edges[static_cast<size_t>(s)] < n.endSeconds; ++s)
         {
-            if (!modelTail || t < n.tailFromSeconds)
-                return 1.0;
-            const double through = (t - n.startSeconds) / (n.endSeconds - n.startSeconds);
-            return std::pow(std::pow(kTailFloor, std::clamp(through, 0.0, 1.0)), kLevelExponent);
-        };
-        std::vector<double> weight(slices.size(), 0.0);
-        int lo = sliceIndex(n.startSeconds), hi = sliceIndex(n.endSeconds);
-
-        auto add = [&](double a, double b, double level)
-        {
-            if (b <= a || level <= 0.0)
-                return;
-            level *= recency(0.5 * (a + b)) * tail(0.5 * (a + b));
-            for (int s = sliceIndex(a); s < static_cast<int>(slices.size()); ++s)
-            {
-                const double o = std::min(b, slices[static_cast<size_t>(s)].end)
-                    - std::max(a, slices[static_cast<size_t>(s)].start);
-                if (slices[static_cast<size_t>(s)].start >= b)
-                    break;
-                if (o > 0.0)
-                    weight[static_cast<size_t>(s)] += o * level;
-            }
-        };
-
-        if (n.levels.empty() || !(n.levelStepSeconds > 0.0))
-        {
-            // in short steps, so the weight follows the attack's age
-            constexpr double step = 0.05;
-            for (double a = n.startSeconds; a < n.endSeconds; a += step)
-                add(a, std::min(n.endSeconds, a + step), 1.0);
-        }
-        else
-        {
-            for (size_t k = 0; k < n.levels.size(); ++k)
-            {
-                const double a = n.startSeconds + static_cast<double>(k) * n.levelStepSeconds;
-                if (a >= n.endSeconds)
-                    break;
-                const double b = std::min(n.endSeconds, a + n.levelStepSeconds);
-                const float v = n.levels[k];
-                if (std::isfinite(v) && v > 0.0f)
-                    add(a, b, std::pow(static_cast<double>(v) * levelScale, kLevelExponent));
-            }
-        }
-
-        for (int s = lo; s <= hi; ++s)
-        {
-            const double w = weight[static_cast<size_t>(s)] * gain;
-            if (w <= 0.0)
+            const double a = std::max(n.startSeconds, edges[static_cast<size_t>(s)]);
+            const double b = std::min(n.endSeconds, edges[static_cast<size_t>(s) + 1]);
+            if (b <= a)
                 continue;
-            slices[static_cast<size_t>(s)].chroma[static_cast<size_t>(pc)] += w;
-            slices[static_cast<size_t>(s)].total += w;
-            sounding[static_cast<size_t>(s)].push_back({n.midi, w});
+            double struck = 0.0, held = 0.0; // the mean level over the note's part of the slice, compressed
+            if (!measured(n) || n.constantLevel)
+            {
+                struck = level > 0.0 ? std::pow(level, kStruckPower) : 0.0;
+                held = level > 0.0 ? std::pow(level, kHeldPower) : 0.0;
+            }
+            else
+            {
+                const auto count = n.levels.size();
+                const auto k0 = static_cast<size_t>(std::max(0.0, std::floor((a - n.startSeconds) / n.levelStepSeconds)));
+                const auto k1 = static_cast<size_t>(std::max(1.0, std::ceil((b - n.startSeconds) / n.levelStepSeconds)));
+                for (size_t k = k0; k < std::min(count, k1); ++k)
+                    if (const double v = static_cast<double>(n.levels[k]) * n.gain / peak; std::isfinite(v) && v > 0.0)
+                    {
+                        struck += std::pow(v, kStruckPower);
+                        held += std::pow(v, kHeldPower);
+                    }
+                const double frames = static_cast<double>(std::max<size_t>(1, k1 > k0 ? k1 - k0 : 1));
+                struck /= frames;
+                held /= frames;
+            }
+            const double ring = (b - a) / (edges[static_cast<size_t>(s) + 1] - edges[static_cast<size_t>(s)])
+                * (1.0 - kRecentShare + kRecentShare * std::exp(-(0.5 * (a + b) - n.startSeconds) / kRecentSeconds)) / high;
+            shareOf.struck = struck * ring;
+            shareOf.held = held * ring;
+            if (shareOf.held > 0.0)
+                slices[static_cast<size_t>(std::max(s, shareOf.own))].push_back(shareOf);
         }
-    }
-
-    // The bass: the lowest notes that are not just a trace.
-    for (size_t s = 0; s < slices.size(); ++s)
-    {
-        auto& slice = slices[s];
-        double strongest = 0.0;
-        for (const auto& [m, w] : sounding[s])
-            strongest = std::max(strongest, w);
-        float lowest = std::numeric_limits<float>::max();
-        for (const auto& [m, w] : sounding[s])
-            if (w >= 0.2 * strongest)
-                lowest = std::min(lowest, m);
-        double sum = 0.0;
-        for (const auto& [m, w] : sounding[s])
-        {
-            if (w < 0.2 * strongest)
-                continue;
-            const double b = w * std::exp(-(m - lowest) / 3.0);
-            slice.bass[static_cast<size_t>(pitchClassOf(m))] += b;
-            sum += b;
-        }
-        if (sum > 0.0)
-            for (auto& b : slice.bass)
-                b /= sum;
     }
     return slices;
 }
 
-double templateScore(const Slice& slice, double norm, int root, const Quality& q)
+/** A stretch of slices as the chord model reads it. */
+struct Stretch
 {
-    const int size = popcount(q.intervals);
-    double dot = 0.0, bassIn = 0.0, bassOut = 0.0, extra = 0.0;
-    for (int i = 0; i < 12; ++i)
+    std::array<int, 12> struck{}, held{}; // bins
+    int bass = -1;                        // the lowest note's pitch class; -1: nothing sounds
+    int present = 0;                      // pitch classes that clearly sound
+};
+
+Stretch readStretch(const Slices& slices, size_t from, size_t to)
+{
+    std::array<double, 12> struck{}, held{};
+    std::array<double, 128> low{};
+    for (size_t s = from; s < to; ++s)
+        for (const auto& n : slices[s])
+        {
+            const auto m = static_cast<size_t>(std::clamp(n.midi, 0, 127));
+            if (n.own >= static_cast<int>(from))
+            {
+                struck[static_cast<size_t>(n.pc)] += n.struck;
+                low[m] += n.held;
+            }
+            else
+            {
+                held[static_cast<size_t>(n.pc)] += n.held;
+                low[m] += kHeldBass * n.held;
+            }
+        }
+    Stretch out;
+    auto sorted = struck;
+    std::sort(sorted.begin(), sorted.end());
+    // against the two strongest: a bass struck on every beat is no measure for the rest
+    const double top = std::max(0.5 * (sorted[11] + sorted[10]), 0.5 * *std::max_element(held.begin(), held.end()));
+    if (!(top > 0.0))
+        return out;
+    auto bin = [top](double v, const auto& edges)
     {
-        const auto pc = static_cast<size_t>((root + i) % 12);
-        if (has(q.intervals, i))
-        {
-            dot += slice.chroma[pc];
-            if (i != 0)
-                bassIn += slice.bass[pc];
-        }
-        else
-        {
-            bassOut += slice.bass[pc];
-            extra = std::max(extra, slice.chroma[pc]);
-        }
+        int b = 0;
+        if (v > 0.0)
+            for (double e : edges)
+                b += v / top >= e ? 1 : 0;
+        return b;
+    };
+    double strongest = 0.0;
+    for (size_t pc = 0; pc < 12; ++pc)
+    {
+        out.struck[pc] = bin(struck[pc], chordModel::kStruckEdges);
+        out.held[pc] = bin(held[pc], chordModel::kHeldEdges);
+        strongest = std::max(strongest, struck[pc] + held[pc]);
     }
-    const double cosine = dot / (norm * std::sqrt(static_cast<double>(size)));
-    // a tone the template claims must sound, or the simpler chord is the honest name (a fifth is often left out)
-    double weakest = 1.0, loudest = 0.0;
-    for (double c : slice.chroma)
-        loudest = std::max(loudest, c);
-    if (q.extended)
-        for (int i = 1; i < 12; ++i)
-            if (i != 7 && has(q.intervals, i))
-                weakest = std::min(weakest, slice.chroma[static_cast<size_t>((root + i) % 12)] / (kColour * loudest));
-    const double bassTerm = 0.12 * slice.bass[static_cast<size_t>(root)] + 0.03 * bassIn - 0.06 * bassOut;
-    // and a tone that clearly sounds must be in the name, or the larger chord is
-    const double unnamed = loudest > 0.0 ? std::max(0.0, extra / loudest - kUnnamed) : 0.0;
-    return cosine + q.prior + bassTerm - 0.15 * (1.0 - weakest) - 0.15 * unnamed;
+    for (size_t pc = 0; pc < 12; ++pc)
+        out.present += struck[pc] + held[pc] >= kSignificant * strongest ? 1 : 0;
+    const double big = *std::max_element(low.begin(), low.end());
+    for (size_t m = 0; m < low.size() && out.bass < 0; ++m)
+        if (low[m] > 0.0 && low[m] >= kBassShare * big)
+            out.bass = static_cast<int>(m % 12);
+    return out;
+}
+
+enum Role { RootTone, Third, Fifth, Seventh, Extension, Outside };
+
+/** What each interval is in a chord. */
+std::array<int, 12> rolesOf(std::uint16_t tones)
+{
+    std::array<int, 12> role{};
+    for (int i = 0; i < 12; ++i)
+        role[static_cast<size_t>(i)] = has(tones, i) ? Extension : Outside;
+    role[0] = RootTone;
+    if (has(tones, 4))
+        role[4] = Third;
+    else if (has(tones, 3))
+        role[3] = Third;
+    role[has(tones, 7) ? 7 : has(tones, 6) ? 6 : 8] = has(tones, 7) || has(tones, 6) || has(tones, 8) ? Fifth : Outside;
+    for (int i : {10, 11})
+        if (has(tones, i))
+            role[static_cast<size_t>(i)] = Seventh;
+    if (!has(tones, 10) && !has(tones, 11) && has(tones, 9))
+        role[9] = Seventh;
+    return role;
+}
+
+struct Template
+{
+    const Quality* quality;
+    std::array<int, 12> role;
+    double beatPrior, wholePrior;
+};
+
+const std::vector<Template>& templates()
+{
+    static const std::vector<Template> table = []
+    {
+        std::vector<Template> out;
+        for (const auto& q : qualities())
+            if (q.detect)
+            {
+                const double size = popcount(q.intervals), plain = out.size() >= 2 ? 1.0 : 0.0, rare = q.extended ? 1.0 : 0.0;
+                using namespace chordModel;
+                out.push_back({&q, rolesOf(q.intervals), -kSize1 * size - kPlain1 * plain - kRare1 * rare,
+                               -kSize2 * size - kPlain2 * plain - kRare2 * rare});
+            }
+        return out;
+    }();
+    return table;
+}
+
+/** How well each chord (template * 12 + root) explains a stretch: its log chances against any notes at all. */
+void scoreChords(const Stretch& stretch, bool whole, double* out)
+{
+    using namespace chordModel;
+    std::array<std::array<double, 12>, 6> level;
+    for (size_t role = 0; role < 6; ++role)
+        for (size_t pc = 0; pc < 12; ++pc)
+        {
+            const auto s = static_cast<size_t>(stretch.struck[pc]), h = static_cast<size_t>(stretch.held[pc]);
+            level[role][pc] = whole ? kWholeLevel[role][s][h] : kBeatLevel[role][s][h];
+        }
+    const double bassWeight = whole ? kBass2 : kBass1;
+    for (const auto& t : templates())
+        for (int root = 0; root < 12; ++root)
+        {
+            double v = whole ? t.wholePrior : t.beatPrior;
+            for (int pc = 0; pc < 12; ++pc)
+                v += level[static_cast<size_t>(t.role[static_cast<size_t>((pc - root + 12) % 12)])][static_cast<size_t>(pc)];
+            const auto under = static_cast<size_t>(t.role[static_cast<size_t>((stretch.bass - root + 12) % 12)]);
+            *out++ = v + bassWeight * static_cast<double>(whole ? kWholeBass[under] : kBeatBass[under]);
+        }
+}
+
+/** The chord a whole stretch plays. */
+Chord nameStretch(const Stretch& stretch)
+{
+    Chord chord;
+    if (stretch.bass < 0)
+        return chord;
+    std::vector<double> score(templates().size() * 12);
+    scoreChords(stretch, true, score.data());
+    const auto best = static_cast<size_t>(std::max_element(score.begin(), score.end()) - score.begin());
+    chord.root = static_cast<int>(best % 12);
+    chord.intervals = templates()[best / 12].quality->intervals;
+    // another chord tone in the bass is an inversion; a bass outside the chord is left out of its name
+    chord.bass = has(chord.intervals, stretch.bass - chord.root) ? stretch.bass : chord.root;
+    return chord;
+}
+
+double totalOf(const std::vector<Share>& slice)
+{
+    double sum = 0.0;
+    for (const auto& n : slice)
+        sum += n.held;
+    return sum;
 }
 
 double nearestOnset(const std::vector<ChordNote>& notes, const Chord& chord, double t, double before,
@@ -364,50 +432,7 @@ double correlation(const std::array<double, 12>& x, const std::array<double, 12>
 
 // ---------------------------------------------------------------------------
 
-namespace
-{
-std::vector<ChordSpan> detectOnce(const std::vector<ChordNote>& notes, const ChordOptions& options);
-
-/** Each note's own chord ends where the span its start (or, struck just
- *  before one, the next) falls in ends; `spans` ascending. */
-std::vector<ChordNote> withTails(std::vector<ChordNote> notes, const std::vector<std::pair<double, double>>& spans)
-{
-    for (auto& n : notes)
-    {
-        n.tailFromSeconds = std::numeric_limits<double>::infinity();
-        const double t = n.startSeconds + kOwnChordLead;
-        for (const auto& [start, end] : spans)
-        {
-            if (t < start)
-            {
-                n.tailFromSeconds = start; // in no chord: its sound is a tail from the next
-                break;
-            }
-            if (t < end)
-            {
-                n.tailFromSeconds = end;
-                break;
-            }
-        }
-    }
-    return notes;
-}
-} // namespace
-
 std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const ChordOptions& options)
-{
-    // Twice: the first pass finds the chords, which say where each note's own
-    // chord ends; the second reads them again with the notes' tails faded.
-    const auto first = detectOnce(withTails(notes, {}), options);
-    std::vector<std::pair<double, double>> spans;
-    for (const auto& s : first)
-        spans.emplace_back(s.startSeconds, s.endSeconds);
-    return detectOnce(withTails(notes, spans), options);
-}
-
-namespace
-{
-std::vector<ChordSpan> detectOnce(const std::vector<ChordNote>& notes, const ChordOptions& options)
 {
     double first = std::numeric_limits<double>::max(), last = std::numeric_limits<double>::lowest();
     for (const auto& n : notes)
@@ -421,153 +446,122 @@ std::vector<ChordSpan> detectOnce(const std::vector<ChordNote>& notes, const Cho
         return {};
 
     const auto edges = boundaries(first, last, options);
-    const auto slices = profile(notes, edges);
+    const auto slices = share(notes, edges);
     if (slices.empty())
         return {};
 
     // What a silent slice is, relative to the take's busier slices.
     std::vector<double> totals;
     for (const auto& s : slices)
-        if (s.total > 0.0)
-            totals.push_back(s.total);
+        if (const double t = totalOf(s); t > 0.0)
+            totals.push_back(t);
     if (totals.empty())
         return {};
     std::sort(totals.begin(), totals.end());
-    const double typical = totals[static_cast<size_t>(0.9 * static_cast<double>(totals.size() - 1))];
-    const double silent = kSilentShare * typical;
+    const double silent = kSilentShare * totals[static_cast<size_t>(0.9 * static_cast<double>(totals.size() - 1))];
 
-    // ---- scores: state = quality * 12 + root ----
-    std::vector<const Quality*> templates;
-    for (const auto& q : qualities())
-        if (q.detect)
-            templates.push_back(&q);
-    const int numChordStates = static_cast<int>(templates.size()) * 12;
-    const int numStates = numChordStates + 1; // + no chord
-    const int none = numChordStates;
+    // ---- slice by slice: Viterbi over the chords and no chord, with a cost per change ----
     const size_t T = slices.size();
-    std::vector<double> emission(T * static_cast<size_t>(numStates), -1.0);
-
+    const size_t numChords = templates().size() * 12, none = numChords, numStates = numChords + 1;
+    const bool grid = options.beatSeconds > 0.0 && std::isfinite(options.beatSeconds);
+    const double cost = chordModel::kCost * options.changeCost;
+    const double sliceWidth = (edges.back() - edges.front()) / static_cast<double>(T);
+    // Chords change on the bar's strong beats more than between them (4 beats to a bar only: measured on nothing else).
+    const int beatsPerSlice = grid ? static_cast<int>(std::lround(sliceWidth / options.beatSeconds)) : 0;
+    const auto firstBeat = grid ? std::llround((edges.front() - (std::isfinite(options.gridOriginSeconds) ? options.gridOriginSeconds : 0.0))
+                                               / options.beatSeconds) : 0;
+    auto changeCost = [&](size_t t)
+    {
+        if (!grid || options.beatsPerBar != 4)
+            return cost;
+        const long long beat = firstBeat + static_cast<long long>(t) * beatsPerSlice;
+        return cost + options.changeCost * (beat % 2 != 0 ? chordModel::kOff : beat % 4 != 0 ? chordModel::kHalf : 0.0);
+    };
+    std::vector<double> score(numStates, 0.0), emission(numStates);
+    std::vector<std::uint16_t> back(T * numStates, 0);
     for (size_t t = 0; t < T; ++t)
     {
-        const auto& s = slices[t];
-        double* e = &emission[t * static_cast<size_t>(numStates)];
-        if (s.total <= silent)
+        const auto stretch = readStretch(slices, t, t + 1);
+        if (stretch.bass < 0 || totalOf(slices[t]) <= silent)
         {
-            e[none] = kNoChordSilent;
-            continue;
+            std::fill(emission.begin(), emission.end(), -4.0 * chordModel::kCost);
+            emission[none] = 0.0;
         }
-        double strongest = 0.0, norm = 0.0;
-        for (double c : s.chroma)
+        else
         {
-            strongest = std::max(strongest, c);
-            norm += c * c;
-        }
-        norm = std::sqrt(norm);
-        int present = 0;
-        for (double c : s.chroma)
-            present += c >= kSignificant * strongest ? 1 : 0;
-        e[none] = present <= 1 ? kNoChordSingle : kNoChordDefault;
-        for (size_t q = 0; q < templates.size(); ++q)
-            for (int root = 0; root < 12; ++root)
+            scoreChords(stretch, false, emission.data());
+            emission[none] = -2.0 * chordModel::kCost;
+            if (stretch.present <= 1)
             {
-                const double v = templateScore(s, norm, root, *templates[q]);
-                e[q * 12 + static_cast<size_t>(root)] = present <= 1 ? std::min(v, kSingleChordCap) : v;
+                for (auto& e : emission)
+                    e = std::min(e, 0.0);
+                emission[none] = kNoneSingle * chordModel::kCost;
             }
-    }
-
-    // ---- Viterbi: every change costs the same ----
-    const double cost = options.changeCost;
-    std::vector<double> score(static_cast<size_t>(numStates)), next(static_cast<size_t>(numStates));
-    std::vector<int> back(T * static_cast<size_t>(numStates), 0);
-    for (int k = 0; k < numStates; ++k)
-        score[static_cast<size_t>(k)] = emission[static_cast<size_t>(k)];
-    for (size_t t = 1; t < T; ++t)
-    {
-        int bestPrev = 0;
-        for (int k = 1; k < numStates; ++k)
-            if (score[static_cast<size_t>(k)] > score[static_cast<size_t>(bestPrev)])
-                bestPrev = k;
-        for (int k = 0; k < numStates; ++k)
-        {
-            const double stay = score[static_cast<size_t>(k)];
-            const double change = score[static_cast<size_t>(bestPrev)] - cost;
-            const bool keep = stay >= change;
-            next[static_cast<size_t>(k)] = (keep ? stay : change)
-                + emission[t * static_cast<size_t>(numStates) + static_cast<size_t>(k)];
-            back[t * static_cast<size_t>(numStates) + static_cast<size_t>(k)] = keep ? k : bestPrev;
         }
-        std::swap(score, next);
-    }
-    std::vector<int> path(T);
-    {
-        int k = 0;
-        for (int j = 1; j < numStates; ++j)
-            if (score[static_cast<size_t>(j)] > score[static_cast<size_t>(k)])
-                k = j;
-        for (size_t t = T; t-- > 0;)
+        const auto top = static_cast<size_t>(std::max_element(score.begin(), score.end()) - score.begin());
+        const double change = score[top] - (t > 0 ? changeCost(t) : 0.0);
+        for (size_t k = 0; k < numStates; ++k)
         {
-            path[t] = k;
-            if (t > 0)
-                k = back[t * static_cast<size_t>(numStates) + static_cast<size_t>(k)];
+            const bool stay = score[k] >= change;
+            back[t * numStates + k] = static_cast<std::uint16_t>(stay ? k : top);
+            score[k] = (stay ? score[k] : change) + emission[k];
         }
     }
+    std::vector<size_t> path(T);
+    auto state = static_cast<size_t>(std::max_element(score.begin(), score.end()) - score.begin());
+    for (size_t t = T; t-- > 0;)
+    {
+        path[t] = state;
+        state = back[t * numStates + state];
+    }
 
-    // ---- spans ----
-    const bool grid = options.beatSeconds > 0.0;
+    // ---- then each stretch read whole ----
+    struct Run { size_t from, to; Chord chord; };
+    std::vector<Run> runs;
+    for (size_t t = 0; t < T;)
+    {
+        size_t u = t + 1;
+        while (u < T && path[u] == path[t])
+            ++u;
+        if (path[t] != none)
+        {
+            Run run{t, u, nameStretch(readStretch(slices, t, u))};
+            if (!runs.empty() && runs.back().to == t && runs.back().chord.root == run.chord.root
+                && runs.back().chord.intervals == run.chord.intervals)
+            {
+                // the same chord twice is one chord
+                run.from = runs.back().from;
+                run.chord = nameStretch(readStretch(slices, run.from, u));
+                runs.pop_back();
+            }
+            if (!run.chord.isNone())
+                runs.push_back(run);
+        }
+        t = u;
+    }
+
     const bool flats = keyPrefersFlats(notes);
     std::vector<ChordSpan> spans;
-    size_t t = 0;
-    while (t < T)
+    for (const auto& run : runs)
     {
-        size_t u = t;
-        while (u + 1 < T && path[u + 1] == path[t])
-            ++u;
-        const int state = path[t] == none ? kNoChordState : path[t];
-        if (state != kNoChordState)
+        ChordSpan span;
+        span.chord = run.chord;
+        span.startSeconds = edges[run.from];
+        span.endSeconds = edges[run.to];
+        if (!grid)
         {
-            const auto& q = *templates[static_cast<size_t>(state / 12)];
-            ChordSpan span;
-            span.chord.root = state % 12;
-            span.chord.intervals = q.intervals;
-            span.chord.bass = span.chord.root;
-
-            // an inversion: another chord tone carries the bass through the span
-            std::array<double, 12> bass{};
-            double sum = 0.0;
-            for (size_t k = t; k <= u; ++k)
-                for (int pc = 0; pc < 12; ++pc)
-                {
-                    bass[static_cast<size_t>(pc)] += slices[k].bass[static_cast<size_t>(pc)] * slices[k].total;
-                    sum += slices[k].bass[static_cast<size_t>(pc)] * slices[k].total;
-                }
-            if (sum > 0.0)
-            {
-                const auto top = static_cast<int>(std::max_element(bass.begin(), bass.end()) - bass.begin());
-                if (top != span.chord.root && has(q.intervals, top - span.chord.root)
-                    && bass[static_cast<size_t>(top)] >= 0.5 * sum
-                    && bass[static_cast<size_t>(span.chord.root)] < 0.3 * sum)
-                    span.chord.bass = top;
-            }
-
-            span.startSeconds = slices[t].start;
-            span.endSeconds = slices[u].end;
-            if (!grid)
-            {
-                // Free time: the chord starts where its notes do.
-                const double w = slices[t].end - slices[t].start;
-                span.startSeconds = nearestOnset(notes, span.chord, slices[t].start, w, w);
-            }
-            span.startSeconds = std::max(span.startSeconds, first);
-            span.endSeconds = std::min(span.endSeconds, last);
-            span.name = chordName(span.chord, flats);
-            spans.push_back(std::move(span));
+            // Free time: the chord starts where its notes do.
+            const double w = edges[run.from + 1] - edges[run.from];
+            span.startSeconds = nearestOnset(notes, span.chord, edges[run.from], w, w);
         }
-        t = u + 1;
+        span.startSeconds = std::max(span.startSeconds, first);
+        span.endSeconds = std::min(span.endSeconds, last);
+        span.name = chordName(span.chord, flats);
+        spans.push_back(std::move(span));
     }
 
     // A chord lasts until the next one starts: it rings over a short gap, and a
     // chord whose notes come in before its slice ends the previous one there.
-    const double sliceWidth = (edges.back() - edges.front()) / static_cast<double>(T);
     for (size_t i = 1; i < spans.size(); ++i)
         if (spans[i].startSeconds - spans[i - 1].endSeconds < sliceWidth)
             spans[i - 1].endSeconds = spans[i].startSeconds;
@@ -577,8 +571,6 @@ std::vector<ChordSpan> detectOnce(const std::vector<ChordNote>& notes, const Cho
     return spans;
 }
 
-} // namespace
-
 std::vector<ChordSpan> chordsOver(const std::vector<ChordNote>& notes, const std::vector<double>& boundaries)
 {
     std::vector<double> edges;
@@ -587,60 +579,28 @@ std::vector<ChordSpan> chordsOver(const std::vector<ChordNote>& notes, const std
             edges.push_back(b);
     if (edges.size() < 2)
         return {};
-    std::vector<std::pair<double, double>> pieces;
-    for (size_t i = 0; i + 1 < edges.size(); ++i)
-        pieces.emplace_back(edges[i], edges[i + 1]);
-    const auto slices = profile(withTails(notes, pieces), edges);
+    const auto slices = share(notes, edges);
     const bool flats = keyPrefersFlats(notes);
 
-    // Silence by level per second: the spans can be of any length.
+    // Silence by level (a share is a mean over its slice, so the spans can be of any length).
     std::vector<double> rates;
     for (const auto& s : slices)
-        if (s.total > 0.0)
-            rates.push_back(s.total / (s.end - s.start));
+        if (const double t = totalOf(s); t > 0.0)
+            rates.push_back(t);
     std::sort(rates.begin(), rates.end());
     const double typical =
         rates.empty() ? 0.0 : rates[static_cast<size_t>(0.9 * static_cast<double>(rates.size() - 1))];
 
     std::vector<ChordSpan> out;
-    for (const auto& s : slices)
+    for (size_t s = 0; s < slices.size(); ++s)
     {
         ChordSpan span;
-        span.startSeconds = s.start;
-        span.endSeconds = s.end;
-        double strongest = 0.0, norm = 0.0;
-        for (double c : s.chroma)
+        span.startSeconds = edges[s];
+        span.endSeconds = edges[s + 1];
+        const auto stretch = readStretch(slices, s, s + 1);
+        if (totalOf(slices[s]) > kSilentShare * typical && stretch.present >= 2)
         {
-            strongest = std::max(strongest, c);
-            norm += c * c;
-        }
-        norm = std::sqrt(norm);
-        int present = 0;
-        for (double c : s.chroma)
-            present += strongest > 0.0 && c >= kSignificant * strongest ? 1 : 0;
-        if (s.total / (s.end - s.start) > kSilentShare * typical && present >= 2)
-        {
-            double best = -std::numeric_limits<double>::max();
-            for (const auto& q : qualities())
-            {
-                if (!q.detect)
-                    continue;
-                for (int root = 0; root < 12; ++root)
-                {
-                    const double v = templateScore(s, norm, root, q);
-                    if (v > best)
-                    {
-                        best = v;
-                        span.chord.root = root;
-                        span.chord.intervals = q.intervals;
-                    }
-                }
-            }
-            span.chord.bass = span.chord.root;
-            const auto top = static_cast<int>(std::max_element(s.bass.begin(), s.bass.end()) - s.bass.begin());
-            if (top != span.chord.root && has(span.chord.intervals, top - span.chord.root)
-                && s.bass[static_cast<size_t>(top)] >= 0.5 && s.bass[static_cast<size_t>(span.chord.root)] < 0.3)
-                span.chord.bass = top;
+            span.chord = nameStretch(stretch);
             span.name = chordName(span.chord, flats);
         }
         out.push_back(std::move(span));
