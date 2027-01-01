@@ -21,6 +21,7 @@ STRUCK = np.array([0, .03, .08, .16, .3, .5, .75])      # bins of a pitch class'
 HELD = np.array([0, .05, .2])                           # ... of what rings on
 NS, NH = len(STRUCK) + 1, len(HELD) + 1
 LONGEST = 16
+SHAPE = dict(power=.8, tau=0.0, top=1, heldpower=.8)     # how a note weighs; tau: a struck note counts as an event, in full after about 2 tau (0: by its length)
 
 
 def roles(tones):
@@ -58,14 +59,16 @@ def slices(notes, step, origin):
     out = [[] for _ in range(k1 - k0)]
     for a, b, midi, level in notes:
         own = int(np.clip(np.searchsorted(edges, a + .1, 'right') - 1, 0, len(out) - 1))     # (struck just before a beat: that beat's)
-        w = (level / peak) ** .8 / (1 + max(0, midi - 72) / 12)
+        high = 1 + max(0, midi - 72) / 12
+        w, v, tau = (level / peak) ** SHAPE['power'] / high, (level / peak) ** SHAPE['heldpower'] / high, SHAPE['tau']
         for s in range(int(np.clip(np.searchsorted(edges, a, 'right') - 1, 0, len(out) - 1)), len(out)):
             if edges[s] >= b:
                 break
             lo, hi = max(a, edges[s]), min(b, edges[s + 1])
             if hi > lo:
                 mid = (lo + hi) / 2 - a
-                out[max(s, own)].append((own, int(round(midi)) % 12, midi, w * (hi - lo) * (.4 + .6 * np.exp(-mid / 1.5))))
+                ring = (hi - lo) * (.4 + .6 * np.exp(-mid / 1.5))
+                out[max(s, own)].append((own, int(round(midi)) % 12, midi, w * (np.exp(-(lo - a) / tau) - np.exp(-(hi - a) / tau) if tau else ring), v * ring / step))
     return edges, out
 
 
@@ -73,14 +76,15 @@ def segment(out, a, longest):
     """For the segments a..a+L-1 (L = 1..longest): bins (L, 12) of struck and held, the bass's pitch class, and how much sounds."""
     struck, held, low = np.zeros(12), np.zeros(12), collections.defaultdict(float)
     for s in range(a, min(len(out), a + longest)):
-        for own, pc, midi, w in out[s]:
+        for own, pc, midi, w, v in out[s]:
             if own >= a:
                 struck[pc] += w
                 low[round(midi)] += w
             else:
-                held[pc] += w
-                low[round(midi)] += .3 * w
-        top = max(struck.max(), .5 * held.max())
+                held[pc] += v
+                low[round(midi)] += .3 * v
+        n = SHAPE['top']
+        top = max(np.sort(struck)[-n:].mean(), .5 * held.max())
         if top <= 0:
             yield s, None, None, -1, 0
             continue
@@ -173,7 +177,7 @@ def chords(notes, g, model, w):
     """Beat by beat first (Viterbi, a cost per change), then each stretch read whole."""
     edges, out = slices(notes, *g)
     T = len(out)
-    total = np.array([sum(x[3] for x in s) for s in out])
+    total = np.array([sum(x[4] for x in s) for s in out])
     quiet = .02 * np.quantile(total[total > 0], .9)
     N = len(QUALITIES) * 12
     path, back, score = np.full(T, -1), np.zeros((T, N), int), np.zeros(N)
