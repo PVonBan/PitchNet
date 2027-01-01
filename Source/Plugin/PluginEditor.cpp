@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "../Utils/Localization.h"
 #include "HostCompatibility.h"
 #include "../Models/PolyphonicTake.h"
 #include "../Models/Project.h"
