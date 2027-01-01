@@ -136,8 +136,8 @@ def nearest(c):
     return None
 
 
-def learn(data, weight):
-    """Tables of log probabilities: level[role, struck bin, held bin], bass[role]; and how often each quality is played."""
+def learn(data, weight, beats):
+    """Tables of log chances against what any pitch class does on average: level[role, struck bin, held bin], bass[role]. Of single beats, or of whole chords."""
     level, bass = np.full((6, NS, NH), .5), np.full(6, 1.0)
     for (notes, ref, g), wt in zip(data, weight):
         edges, out = slices(notes, *g)
@@ -147,55 +147,71 @@ def learn(data, weight):
             a = int(np.clip(np.round((s - edges[0]) / (edges[1] - edges[0])), 0, len(out) - 1))
             b = int(np.clip(np.round((e - edges[0]) / (edges[1] - edges[0])), a + 1, len(out)))
             r = np.array(roles(c[2]))[(np.arange(12) - c[0]) % 12]
-            for last, ks, kh, low, _ in segment(out, a, b - a):
-                pass
-            if ks is None:
-                continue
-            np.add.at(level, (r, ks, kh), wt)
-            bass[r[low]] += wt
-    level /= level.sum((1, 2), keepdims=True)
-    # (chances: a chord tone in the bass is one of several)
-    return np.log(level), np.log(bass / bass.sum())
+            for x in (range(a, b) if beats else [a]):
+                for _, ks, kh, low, _ in segment(out, x, 1 if beats else b - a):
+                    pass
+                if ks is not None:
+                    np.add.at(level, (r, ks, kh), wt)
+                    bass[r[low]] += wt
+    chance = level.sum(0) / level.sum()
+    return np.log(level / level.sum((1, 2), keepdims=True) / chance), np.log(bass / bass.sum() * np.array([12, 12, 12, 6, 4, 2.4]))
+
+
+INV = (np.arange(12)[None] - np.arange(12)[:, None]) % 12             # root, pc -> interval
+R = ROLES[:, INV]                                                      # quality, root, pc -> role
+SIZE = np.array([len(q) for q in QUALITIES])
+
+
+def scores(table, seg, w, kind):
+    _, ks, kh, low, _ = seg
+    level, bass = table
+    prior = -w['size' + kind] * SIZE - w['rare'] * (np.arange(len(QUALITIES)) >= 23) - w['plain'] * (np.arange(len(QUALITIES)) >= 2)
+    return level[:, ks, kh][R, np.arange(12)].sum(-1) + w['bass' + kind] * bass[R[:, :, low]] + prior[:, None]
 
 
 def chords(notes, g, model, w):
-    """The best segmentation into chords: each segment's log likelihood, a prior per quality, a cost per chord."""
-    level, bass = model
+    """Beat by beat first (Viterbi, a cost per change), then each stretch read whole."""
     edges, out = slices(notes, *g)
-    T, Q = len(out), len(QUALITIES)
+    T = len(out)
     total = np.array([sum(x[3] for x in s) for s in out])
     quiet = .02 * np.quantile(total[total > 0], .9)
-    inv = (np.arange(12)[None] - np.arange(12)[:, None]) % 12          # root, pc -> interval
-    R = ROLES[:, inv]                                                   # quality, root, pc -> role
-    prior = -w['size'] * np.array([len(q) for q in QUALITIES]) - w['rare'] * (np.arange(Q) >= 23) - w['plain'] * (np.arange(Q) >= 2)
-    best, back = np.full(T + 1, -1e18), [None] * (T + 1)
-    best[0] = 0
-    for a in range(T):
-        if total[a] <= quiet:
-            if best[a] > best[a + 1]:
-                best[a + 1], back[a + 1] = best[a], (a, None)
-            continue
-        for s, ks, kh, low, amount in segment(out, a, LONGEST):
-            if ks is None or total[s] <= quiet:
-                break
-            P = level[:, ks, kh]                                        # role, pc
-            e = P[R, np.arange(12)].sum(-1) + w['bass'] * bass[R[:, :, low]] + prior[:, None]
-            k = int(e.argmax())
-            L = s - a + 1
-            v = best[a] + (e.flat[k]) * L ** w['grow'] - w['cost'] - (w['odd'] if L % 2 else 0)
-            if v > best[s + 1]:
-                best[s + 1], back[s + 1] = v, (a, (k % 12, int(low), frozenset(QUALITIES[k // 12])))
-    spans, t = [], T
-    while t > 0:
-        a, c = back[t]
-        if c is not None:
-            # a bass that is no chord tone is named by its chord alone
-            spans.append((edges[a], edges[t], (c[0], c[1] if (c[1] - c[0]) % 12 in c[2] else c[0], c[2])))
-        t = a
-    return spans[::-1]
+    N = len(QUALITIES) * 12
+    path, back, score = np.full(T, -1), np.zeros((T, N), int), np.zeros(N)
+    k0 = int(round((edges[0] - g[1]) / (edges[1] - edges[0])))         # beats from a downbeat
+    for t in range(T):
+        seg = next(segment(out, t, 1))
+        e = np.zeros(N) if total[t] <= quiet or seg[1] is None else scores(model['beat'], seg, w, '1').ravel()
+        top = int(score.argmax())
+        change = score[top] - w['cost'] - (w['off'] if (k0 + t) % 2 else w['half'] if (k0 + t) % 4 else 0)
+        stay = score >= change
+        back[t] = np.where(stay, np.arange(N), top)
+        score = np.where(stay, score, change) + e
+    k = int(score.argmax())
+    for t in range(T - 1, -1, -1):
+        path[t] = k if total[t] > quiet else -1
+        k = back[t, k]
+    cuts = [t for t in range(T) if t == 0 or path[t] != path[t - 1]] + [T]
+    runs = [(a, b) for a, b in zip(cuts, cuts[1:]) if path[a] >= 0]
+
+    def whole(a, b):
+        for seg in segment(out, a, b - a):
+            pass
+        s = scores(model['whole'], seg, w, '2')
+        i = int(s.argmax())
+        return s.flat[i], (i % 12, int(seg[3]), frozenset(QUALITIES[i // 12]))
+    named = [(a, b, *whole(a, b)) for a, b in runs]
+    i = 0
+    while i + 1 < len(named):                 # (the same chord twice is one chord)
+        x, y = named[i], named[i + 1]
+        if x[1] == y[0] and (x[3][0], x[3][2]) == (y[3][0], y[3][2]):
+            named[i:i + 2] = [(x[0], y[1], *whole(x[0], y[1]))]
+        else:
+            i += 1
+    # a bass that is no chord tone is named by its chord alone
+    return [(edges[a], edges[b], (c[0], c[1] if (c[1] - c[0]) % 12 in c[2] else c[0], c[2])) for a, b, _, c in named]
 
 
-START = dict(size=.5, rare=1.0, plain=.3, bass=1.0, cost=2.0, grow=.5, odd=0.0)
+START = dict(size1=.5, size2=.5, rare=1.0, plain=.3, bass1=1.0, bass2=1.0, cost=6.0, half=0.0, off=0.0)
 POOL = {}
 
 
@@ -225,6 +241,7 @@ if __name__ == '__main__':
     p.add_argument('--data', required=True)
     p.add_argument('--work', required=True)
     p.add_argument('--search', action='store_true')
+    p.add_argument('--held', action='store_true')
     a = p.parse_args()
     names = gs.takes(a.data, 'comp')
     info = {n: gs.annotations(a.data, n) for n in names}
@@ -236,23 +253,24 @@ if __name__ == '__main__':
         POOL.setdefault('true ' + which, []).append((read(Path(a.work, 'truth', n + '.txt')), ref, g))
     POOL['random'] = list(random_takes(np.random.default_rng(1), 60))
     fit = POOL['heard tune'] + POOL['true tune'] + list(random_takes(np.random.default_rng(2), 150))
-    POOL['model'] = learn(fit, [1.0] * len(POOL['heard tune']) + [.5] * len(POOL['true tune']) + [.5] * 150)
+    weight = [1.0] * len(POOL['heard tune']) + [.5] * len(POOL['true tune']) + [.5] * 150
+    POOL['model'] = dict(beat=learn(fit, weight, True), whole=learn(fit, weight, False))
     w = dict(START)
-    with Pool() as pool:
+    with Pool(20) as pool:
         res = measure(pool, ['heard tune', 'true tune', 'random'], w)
         show('start', res)
         goal = lambda r: sum(c * (r[k]['root'] + r[k]['triad'] + 2 * r[k]['full'] + .5 * r[k]['bass'] + .5 * r[k]['change'])
                              for k, c in (('heard tune', 1), ('true tune', .5), ('random', .5)))
         if a.search:
             best = goal(res)
-            steps = dict(size=[.25, .5, .5], rare=[.5, 1], plain=[.3, .6], bass=[.3, .6], cost=[1, 2, 3], grow=[.15, .3], odd=[.5, 1, 2])
+            steps = dict(size1=[.4], size2=[.25, .5], rare=[.7], plain=[.5], bass1=[.4], bass2=[.3, .6], cost=[1.5, 4], half=[1, 3], off=[1, 3])
             for turn in range(3):
                 moved = False
                 for k in w:
                     for d in steps[k]:
                         for sign in (1, -1):
                             t = dict(w, **{k: w[k] + sign * d / (1 + turn * .7)})
-                            if t['grow'] < 0 or t['odd'] < 0 or t['bass'] < 0:
+                            if min(t[x] for x in ('bass1', 'bass2', 'cost', 'half', 'off')) < 0:
                                 continue
                             r = measure(pool, ['heard tune', 'true tune', 'random'], t)
                             if goal(r) > best + 1e-4:
@@ -261,5 +279,9 @@ if __name__ == '__main__':
                 if not moved:
                     break
             show('tuned', res)
-    json.dump(dict(w=w, level=POOL['model'][0].tolist(), bass=POOL['model'][1].tolist()), open(Path(a.work, 'chords-fit.json'), 'w'))
-    print('level, struck bins (held summed), per role, %'); print(np.round(100 * np.exp(POOL['model'][0]).sum(2)).astype(int)); print('bass', np.round(np.exp(POOL['model'][1]), 3))
+        if a.held:
+            show('held back', measure(pool, [k + s for k in ('heard ', 'true ') for s in ('song', 'player', 'both')], w))
+    model = POOL['model']
+    json.dump(dict(w=w, **{k: dict(level=v[0].tolist(), bass=v[1].tolist()) for k, v in model.items()}), open(Path(a.work, 'chords-fit.json'), 'w'))
+    for k, v in model.items():
+        print(k, 'level against chance, per role, struck bins, nothing held'); print(np.round(v[0][:, :, 0], 1)); print('bass', np.round(v[1], 2))
