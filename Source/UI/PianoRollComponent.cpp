@@ -2047,6 +2047,10 @@ std::set<int> PianoRollComponent::selectedKeys() const
     for (const auto &note : project->getNotes())
       if (!note.isRest() && note.isSelected())
         add(note.getAdjustedMidiNote());
+  for (const auto &track : polyTracks)
+    for (const int key : track.layer->getSelection())
+      if (const auto info = track.layer->getNoteInfo(key))
+        add(info->midi);
   if (regionPreviews)
     for (const auto &region : *regionPreviews)
       if (region.joined && region.project)

@@ -116,6 +116,7 @@ int main()
     // ticked: Select All and the arrows move both, one undo; what is cut off the clip stays
     ticked = true;
     roll.selectAllPolyphonicNotes();
+    CHECK(roll.selectedKeys().count(48) == 1 && roll.selectedKeys().count(81) == 1); // lit in the list of notes
     CHECK(press(juce::KeyPress::upKey));
     CHECK(up(one, 0) == 1.0f && up(two, 0) == 1.0f && up(two, 5) == 1.0f && up(two, 6) == 0.0f && otherRenders == 1);
     history.undo();
