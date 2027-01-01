@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "../Utils/Localization.h"
 #include "HostCompatibility.h"
 #include "../Models/PolyphonicTake.h"
 #include "../Models/Project.h"
@@ -435,7 +436,7 @@ void PitchNetAudioProcessorEditor::setupARAMode() {
         auto prepare = [safeEditorForHistory, key, expected, trackKey] {
           if (!safeEditorForHistory) return false;
           auto* editor = safeEditorForHistory.getComponent();
-          for (auto* live : editor->collectAraPlaybackRegions()) {
+          for (auto* live : editor->collectDocumentClips()) {
             if (pitchnetRegionKey(*live) != key || araTrackKey(live->getRegionSequence()) != trackKey) continue;
             std::uint64_t revision = 0; bool canvas = false;
             if (editor->audioProcessor.getAraProjectForPreview(
@@ -456,94 +457,24 @@ void PitchNetAudioProcessorEditor::setupARAMode() {
 
   mainView->setTrackPitchMacroTargets([this, pitchDocController] {
     std::vector<TrackPitchMacroTarget> targets;
-    const auto regions = collectAraPlaybackRegions();
-    juce::ARARegionSequence* sequence = nullptr;
-    for (auto* region : regions)
+    juce::ARARegionSequence* active = nullptr;
+    for (auto* region : collectAraPlaybackRegions())
       if (pitchnetRegionSelector(*region) == audioProcessor.getActiveAraRegionSelector())
-        sequence = region->getRegionSequence();
-    if (!sequence) return targets;
-    std::map<juce::String, size_t> indices;
-    for (auto* region : regions) {
-      if (region->getRegionSequence() != sequence) continue;
-      auto* modification = region->getAudioModification<PitchNetAudioModification>();
-      if (!modification) continue;
-      const auto key = pitchnetModificationKey(*modification);
-      std::uint64_t revision = 0;
-      bool fromCanvas = false;
-      auto* project = const_cast<Project*>(audioProcessor.getAraProjectForPreview(
-          modification, revision, fromCanvas));
-      if (project && audioProcessor.araRegionProjectNeedsSourceHydration(key)) {
-        pitchDocController->requestRegionCanvasAnalysis(region);
-        project = const_cast<Project*>(audioProcessor.getAraProjectForPreview(
-            modification, revision, fromCanvas));
-      }
-      if (!project || audioProcessor.araRegionProjectNeedsSourceHydration(key)) {
-        mainView->setStatusMessage("Wait for all regions in this track to finish analysis.");
+        active = region->getRegionSequence();
+    if (!active) return targets;
+    std::vector<juce::ARARegionSequence*> sequences{active};
+    for (auto* region : collectDocumentClips())
+      if (auto* sequence = region->getRegionSequence(); sequence != nullptr &&
+          joinedTrackKeys.count(araTrackKey(sequence)) > 0 &&
+          std::find(sequences.begin(), sequences.end(), sequence) == sequences.end())
+        sequences.push_back(sequence);
+    for (auto* sequence : sequences) {
+      std::vector<TrackPitchMacroTarget> track;
+      if (addTrackTargets(*pitchDocController, sequence, sequence != active, track))
+        targets.insert(targets.end(), std::make_move_iterator(track.begin()),
+                       std::make_move_iterator(track.end()));
+      else if (sequence == active)
         return std::vector<TrackPitchMacroTarget>{};
-      }
-      auto found = indices.find(key);
-      if (found == indices.end()) {
-        const size_t index = targets.size();
-        indices.emplace(key, index);
-        TrackPitchMacroTarget target;
-        target.project = project;
-        // Resolve the current project by key rather than retaining a host object
-        // in undo history. A split/replacement invalidates this action safely.
-        auto safeEditor = juce::Component::SafePointer<PitchNetAudioProcessorEditor>(this);
-        target.isValid = [safeEditor, key, project] {
-          if (!safeEditor) return false;
-          auto* editor = safeEditor.getComponent();
-          for (auto* live : editor->collectAraPlaybackRegions())
-            if (pitchnetRegionKey(*live) == key) {
-              std::uint64_t rev = 0; bool canvas = false;
-              return editor->audioProcessor.getAraProjectForPreview(
-                  live->getAudioModification<PitchNetAudioModification>(), rev, canvas) == project;
-            }
-          return false;
-        };
-        target.onChanged = [safeEditor, key, project](bool render) {
-          if (!safeEditor) return;
-          auto* editor = safeEditor.getComponent();
-          for (auto* live : editor->collectAraPlaybackRegions())
-            if (pitchnetRegionKey(*live) == key) {
-              auto* mod = live->getAudioModification<PitchNetAudioModification>();
-              if (render) {
-                juce::MemoryBlock archive;
-                if (editor->audioProcessor.serializeAraRegionProject(key, archive))
-                  mod->setProjectArchive(archive.getData(), archive.getSize());
-                editor->audioProcessor.requestPluginProjectRender(*project, mod);
-              }
-              editor->regionPreviewCache.clear();
-              editor->lastPublishedPreviewSignature.clear();
-              editor->refreshAraRegionList();
-              return;
-            }
-        };
-        target.onCommit = [safeEditor, key] {
-          if (!safeEditor) return;
-          auto* editor = safeEditor.getComponent();
-          for (auto* live : editor->collectAraPlaybackRegions())
-            if (pitchnetRegionKey(*live) == key) {
-              juce::MemoryBlock archive;
-              if (editor->audioProcessor.serializeAraRegionProject(key, archive))
-                live->getAudioModification<PitchNetAudioModification>()->setProjectArchive(
-                    archive.getData(), archive.getSize());
-              return;
-            }
-        };
-        targets.push_back(std::move(target));
-        found = indices.find(key);
-      }
-      const auto* source = modification->getAudioSource();
-      const double rate = source ? source->getSampleRate() : 0.0;
-      if (rate > 0.0) {
-        const double framesPerSample = project->getAudioData().sampleRate / (rate * HOP_SIZE);
-        const int first = static_cast<int>(std::floor(
-            region->getStartInAudioModificationSamples() * framesPerSample));
-        const int last = static_cast<int>(std::ceil(
-            region->getEndInAudioModificationSamples() * framesPerSample));
-        targets[found->second].frames.emplace_back(first, last);
-      }
     }
     return targets;
   });
@@ -608,6 +539,16 @@ void PitchNetAudioProcessorEditor::setupARAMode() {
       pinnedTrackKeys.insert(trackKey);
     else
       pinnedTrackKeys.erase(trackKey);
+    lastPublishedTrackSignature.clear();
+    lastPublishedPreviewSignature.clear();
+    refreshAraRegionList();
+  });
+  // Ticking a track has it edited together with the active one.
+  mainView->setOnTrackJoinChanged([this](const juce::String &trackKey, bool joined) {
+    if (joined)
+      joinedTrackKeys.insert(trackKey);
+    else
+      joinedTrackKeys.erase(trackKey);
     lastPublishedTrackSignature.clear();
     lastPublishedPreviewSignature.clear();
     refreshAraRegionList();
@@ -1226,6 +1167,109 @@ void PitchNetAudioProcessorEditor::activateAraTrackByKey(
   activateAraRegion(target, true);
 }
 
+// One track's clips as targets of an edit. False (and a message) while they are
+// not ready for one.
+bool PitchNetAudioProcessorEditor::addTrackTargets(
+    PitchNetDocumentController &pitchDocController,
+    juce::ARARegionSequence *sequence, bool joined,
+    std::vector<TrackPitchMacroTarget> &targets) {
+  std::map<juce::String, size_t> indices;
+  for (auto *region : sequence->getPlaybackRegions<juce::ARAPlaybackRegion>()) {
+    auto *modification = region != nullptr
+        ? region->getAudioModification<PitchNetAudioModification>() : nullptr;
+    if (modification == nullptr || modification->getAudioSource() == nullptr)
+      continue;
+    const auto key = pitchnetModificationKey(*modification);
+    std::uint64_t revision = 0;
+    bool fromCanvas = false;
+    const auto find = [&] {
+      return const_cast<Project *>(audioProcessor.getAraProjectForPreview(
+          modification, revision, fromCanvas));
+    };
+    auto *project = find();
+    if (project != nullptr && joined && project->isPolyphonic()) {
+      mainView->setStatusMessage(TR("tracks.joined_polyphonic"));
+      return false;
+    }
+    if (project != nullptr && audioProcessor.araRegionProjectNeedsSourceHydration(key)) {
+      pitchDocController.requestRegionCanvasAnalysis(region);
+      project = find();
+    }
+    if (project == nullptr || audioProcessor.araRegionProjectNeedsSourceHydration(key)) {
+      mainView->setStatusMessage("Wait for all regions in this track to finish analysis.");
+      return false;
+    }
+    auto found = indices.find(key);
+    if (found == indices.end()) {
+      TrackPitchMacroTarget target;
+      target.project = project;
+      target.joined = joined;
+      target.hostOffsetSeconds = region->getStartInPlaybackTime() -
+                                 region->getStartInAudioModificationTime();
+      // Resolve the current project by key rather than retaining a host object
+      // in undo history. A split/replacement invalidates this action safely.
+      auto safeEditor = juce::Component::SafePointer<PitchNetAudioProcessorEditor>(this);
+      const auto live = [safeEditor, key]() -> PitchNetAudioModification * {
+        if (safeEditor)
+          for (auto *clip : safeEditor->collectDocumentClips())
+            if (pitchnetRegionKey(*clip) == key)
+              return clip->getAudioModification<PitchNetAudioModification>();
+        return nullptr;
+      };
+      target.isValid = [safeEditor, live, project] {
+        auto *mod = live();
+        std::uint64_t rev = 0;
+        bool canvas = false;
+        return mod != nullptr &&
+               safeEditor->audioProcessor.getAraProjectForPreview(mod, rev, canvas) == project;
+      };
+      const auto store = [safeEditor, key](PitchNetAudioModification &mod) {
+        juce::MemoryBlock archive;
+        if (safeEditor->audioProcessor.serializeAraRegionProject(key, archive))
+          mod.setProjectArchive(archive.getData(), archive.getSize());
+      };
+      const auto redraw = [safeEditor] {
+        safeEditor->regionPreviewCache.clear();
+        safeEditor->lastPublishedPreviewSignature.clear();
+        safeEditor->refreshAraRegionList();
+      };
+      target.onChanged = [safeEditor, live, store, redraw, project](bool render) {
+        auto *mod = live();
+        if (mod == nullptr)
+          return;
+        if (render) {
+          store(*mod);
+          safeEditor->audioProcessor.requestPluginProjectRender(*project, mod);
+        }
+        redraw();
+      };
+      target.onCommit = [live, store] {
+        if (auto *mod = live())
+          store(*mod);
+      };
+      target.onAudioChanged = [safeEditor, live, store, redraw] {
+        if (auto *mod = live()) {
+          store(*mod);
+          safeEditor->audioProcessor.publishAraProjectAudio(*mod);
+          redraw();
+        }
+      };
+      found = indices.emplace(key, targets.size()).first;
+      targets.push_back(std::move(target));
+    }
+    const double rate = modification->getAudioSource()->getSampleRate();
+    if (rate > 0.0) {
+      const double framesPerSample = project->getAudioData().sampleRate / (rate * HOP_SIZE);
+      const int first = static_cast<int>(std::floor(
+          region->getStartInAudioModificationSamples() * framesPerSample));
+      const int last = static_cast<int>(std::ceil(
+          region->getEndInAudioModificationSamples() * framesPerSample));
+      targets[found->second].frames.emplace_back(first, last);
+    }
+  }
+  return true;
+}
+
 std::vector<double> PitchNetAudioProcessorEditor::hitsOfAraTrack(const juce::String &trackKey, double offset) {
   std::vector<double> hits;
   auto *editorView = getARAEditorView();
@@ -1351,7 +1395,7 @@ void PitchNetAudioProcessorEditor::publishAraTrackList(
 
     const auto key = keyFor(sequence);
     tracks.push_back({key, name, colour, hasHostColour,
-                      pinnedTrackKeys.count(key) > 0});
+                      pinnedTrackKeys.count(key) > 0, false});
     colourDiagnostic << "\n    '" << name << "' colour=";
     if (hasHostColour)
       colourDiagnostic << "#" << colour.toDisplayString(false) << " ("
@@ -1374,8 +1418,24 @@ void PitchNetAudioProcessorEditor::publishAraTrackList(
     else
       ++it;
   }
-  for (auto &track : tracks)
+  // The tracks edited together stay the same ones when another of them becomes
+  // the active track: the one that was active is ticked in its place.
+  if (activeKey.isNotEmpty()) {
+    if (joinedTrackKeys.erase(activeKey) > 0 && lastActiveTrackKey.isNotEmpty() &&
+        lastActiveTrackKey != activeKey)
+      joinedTrackKeys.insert(lastActiveTrackKey);
+    lastActiveTrackKey = activeKey;
+  }
+  for (auto it = joinedTrackKeys.begin(); it != joinedTrackKeys.end();)
+    if (std::any_of(tracks.begin(), tracks.end(),
+                    [&](const MainViewTrackEntry &t) { return t.key == *it; }))
+      ++it;
+    else
+      it = joinedTrackKeys.erase(it);
+  for (auto &track : tracks) {
     track.pinned = pinnedTrackKeys.count(track.key) > 0;
+    track.joined = joinedTrackKeys.count(track.key) > 0;
+  }
   if (activeKey.isNotEmpty() && activeSelector.isNotEmpty())
     lastActiveRegionByTrack[activeKey] = activeSelector;
 
@@ -1383,7 +1443,7 @@ void PitchNetAudioProcessorEditor::publishAraTrackList(
   for (const auto &track : tracks)
     signature << "\n" << track.key << "\t" << track.name << "\t"
               << (track.hasHostColour ? track.colour.toString() : "-") << "\t"
-              << (track.pinned ? "P" : "-");
+              << (track.pinned ? "P" : "-") << (track.joined ? "J" : "-");
 
   if (signature == lastPublishedTrackSignature)
     return;
@@ -1431,7 +1491,7 @@ void PitchNetAudioProcessorEditor::publishAraRegionPreviews(
   const auto addPreview = [&](juce::ARAPlaybackRegion *region,
                               const juce::String &regionKey,
                               const juce::String &regionName, bool isActive,
-                              bool pinned, juce::Colour outlineColour) {
+                              bool pinned, bool joined, juce::Colour outlineColour) {
     // regionKey is the region selector (which window); edits are owned by
     // the modification, so the Project is looked up by the modification key.
     const double start = std::max(0.0, region->getStartInPlaybackTime());
@@ -1494,7 +1554,8 @@ void PitchNetAudioProcessorEditor::publishAraRegionPreviews(
       preview.projectHostOffsetSeconds = start - startInModification;
     }
     preview.pinned = pinned;
-    if (pinned && preview.project)
+    preview.joined = joined;
+    if (pinned && !joined && preview.project)
       for (auto& note : preview.project->getNotes()) note.setSelected(false);
     preview.outlineColour = outlineColour;
     previews->push_back(preview);
@@ -1508,7 +1569,7 @@ void PitchNetAudioProcessorEditor::publishAraRegionPreviews(
                          reinterpret_cast<std::uintptr_t>(sourceProject)))
               << "\t" << juce::String(static_cast<juce::int64>(revision));
     if (pinned)
-      signature << "\tP" << outlineColour.toString();
+      signature << (joined ? "\tJ" : "\tP") << outlineColour.toString();
     nextCache[regionKey] = std::move(cacheEntry);
   };
 
@@ -1518,12 +1579,12 @@ void PitchNetAudioProcessorEditor::publishAraRegionPreviews(
         region->getRegionSequence() != activeSequence)
       continue;
     addPreview(region, entries[i].key, entries[i].name,
-               entries[i].key == activeSelector, false, {});
+               entries[i].key == activeSelector, false, false, {});
   }
 
   // Pinned tracks: every clip, drawn as notes outlined in the track colour.
   // Never the active track - its own clips are already here.
-  if (!pinnedTrackKeys.empty()) {
+  if (!pinnedTrackKeys.empty() || !joinedTrackKeys.empty()) {
     auto *editorView = getARAEditorView();
     auto *docController =
         editorView != nullptr ? editorView->getDocumentController() : nullptr;
@@ -1536,8 +1597,10 @@ void PitchNetAudioProcessorEditor::publishAraRegionPreviews(
     if (document != nullptr)
       for (auto *sequence :
            document->getRegionSequences<juce::ARARegionSequence>()) {
-        if (sequence == nullptr || sequence == activeSequence ||
-            pinnedTrackKeys.count(araTrackKey(sequence)) == 0)
+        if (sequence == nullptr || sequence == activeSequence)
+          continue;
+        const bool joined = joinedTrackKeys.count(araTrackKey(sequence)) > 0;
+        if (!joined && pinnedTrackKeys.count(araTrackKey(sequence)) == 0)
           continue;
         MainViewTrackEntry track;
         track.colour = araTrackColour(*sequence, track.hasHostColour);
@@ -1550,7 +1613,7 @@ void PitchNetAudioProcessorEditor::publishAraRegionPreviews(
              sequence->getPlaybackRegions<juce::ARAPlaybackRegion>())
           if (region != nullptr && region->getAudioModification() != nullptr)
             addPreview(region, pitchnetRegionSelector(*region), pinnedName, false, true,
-                       outline);
+                       joined, outline);
       }
   }
 

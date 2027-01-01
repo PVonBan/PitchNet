@@ -981,6 +981,9 @@ MainComponent::MainComponent(bool enableAudioDevice)
       onTrackColourModeChanged();
   };
 
+  trackListPanel.onOthersFollowChanged = [this](bool follow) { pianoRoll.setOthersFollow(follow); };
+  trackListPanel.onMatchToLead = [this] { pianoRollView.showMatchToLeadPopup(); };
+
   // Configure toolbar for plugin mode
   if (isPluginMode())
     toolbar.setPluginMode(true);
@@ -1070,6 +1073,11 @@ MainComponent::MainComponent(bool enableAudioDevice)
   parameterPanel.onAnalysisModeChangeRequested = [this](const AnalysisModeState &next)
   {
     requestAnalysisModeChange(next);
+  };
+  parameterPanel.onDetectAgainRequested = [this]
+  {
+    if (const auto *project = getProject())
+      requestAnalysisModeChange(AnalysisModeState(project->getAnalysisMode()), true);
   };
   parameterPanel.onRenderDeviceChanged = [this](int deviceId)
   {
@@ -2762,7 +2770,7 @@ void MainComponent::analyzeAudio()
       });
 }
 
-void MainComponent::requestAnalysisModeChange(const AnalysisModeState &next)
+void MainComponent::requestAnalysisModeChange(const AnalysisModeState &next, bool again)
 {
   auto *project = getProject();
   if (project == nullptr || editorController == nullptr)
@@ -2770,7 +2778,7 @@ void MainComponent::requestAnalysisModeChange(const AnalysisModeState &next)
 
   const auto &current = project->getAnalysisMode();
   const bool needsAnalysis =
-      next.mode != current.mode ||
+      again || next.mode != current.mode ||
       (next.mode == AnalysisMode::Polyphonic && next.detector != current.detector);
 
   // The plugin: the mode is the track's, so a choice re-analyses every clip on
@@ -6496,6 +6504,7 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
     else if (auto *project = getProject())
     {
       project->selectAllNotes();
+      pianoRoll.selectAllTogether();
       pianoRoll.repaint();
       if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
         AccessibilityUI::ScreenReaderAnnouncer::announce(

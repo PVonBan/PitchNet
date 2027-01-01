@@ -175,6 +175,18 @@
   "menu.settings": "設定",
   "menu.view": "檢視",
   "panel.language": "語言",
+  "tracks.edit_together": "與目前顯示的軌道一起編輯",
+  "tracks.others_follow": "其他軌道跟隨",
+  "tracks.others_follow_tip": "移動目前軌道的音符時，已勾選軌道中同時演唱的音符一起移動",
+  "tracks.match_to_lead": "匹配主唱...",
+  "tracks.match_to_lead_tip": "將已勾選軌道的音準和時間向目前軌道靠攏",
+  "tracks.joined_polyphonic": "含和弦的軌道不能與其他軌道一起編輯。",
+  "match.tuning": "音準",
+  "match.timing": "時間",
+  "param.detect_again": "重新偵測",
+  "param.detect_again_tip": "重新偵測此軌道的音符。已有編輯將被捨棄（會先詢問）。",
+  "quantize.reference_track": "參考軌道",
+  "quantize.no_track": "無",
   "panel.no_tracks": "沒有軌道",
   "panel.parameters": "參數",
   "panel.pitch": "音高",
@@ -473,6 +485,5 @@
   "shape.fade_out": "淡出",
   "shape.attack": "起音",
   "param.detector_percussive": "鼓",
-  "tooltip.detector_percussive": "鼓\n尋找擊打而不是音高，適用於鼓和打擊樂。每次擊打都可以連同全部聲音一起移動、量化、調整電平、變調、複製或刪除。",
-  "quantize.track_hits": "音軌的擊打"
+  "tooltip.detector_percussive": "鼓\n尋找擊打而不是音高，適用於鼓和打擊樂。每次擊打都可以連同全部聲音一起移動、量化、調整電平、變調、複製或刪除。"
 }

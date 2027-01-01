@@ -142,6 +142,11 @@ target_link_libraries(TrackListTests PRIVATE pitchnet_ui)
 target_compile_features(TrackListTests PRIVATE cxx_std_17)
 add_test(NAME TrackListTests COMMAND TrackListTests)
 
+add_executable(TrackTogetherTests TrackTogetherTests.cpp)
+target_link_libraries(TrackTogetherTests PRIVATE pitchnet_ui)
+target_compile_features(TrackTogetherTests PRIVATE cxx_std_17)
+add_test(NAME TrackTogetherTests COMMAND TrackTogetherTests)
+
 add_executable(TrackGestureTests TrackGestureTests.cpp)
 target_link_libraries(TrackGestureTests PRIVATE pitchnet_ui)
 target_compile_features(TrackGestureTests PRIVATE cxx_std_17)

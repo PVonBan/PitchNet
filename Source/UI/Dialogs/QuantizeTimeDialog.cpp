@@ -30,7 +30,8 @@ public:
 
     amountLabel.setText(TR("quantize.time_amount"), juce::dontSendNotification);
     gridLabel.setText(TR("param.grid"), juce::dontSendNotification);
-    for (auto *label : {&amountLabel, &gridLabel})
+    trackLabel.setText(TR("quantize.reference_track"), juce::dontSendNotification);
+    for (auto *label : {&amountLabel, &gridLabel, &trackLabel})
     {
       label->setFont(AppFont::getFont(15.0f));
       label->setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
@@ -47,6 +48,12 @@ public:
     gridButton.setButtonText(kGrids[grid].name);
     gridButton.onClick = [this] { chooseGrid(); };
     addAndMakeVisible(gridButton);
+    // The other tracks, by themselves: nobody looked for them among the note values.
+    trackButton.setButtonText(TR("quantize.no_track"));
+    trackButton.onClick = [this] { chooseTrack(); };
+    addAndMakeVisible(trackButton);
+    trackLabel.setVisible(!tracks.isEmpty());
+    trackButton.setVisible(!tracks.isEmpty());
 
     setupButton(cancelButton, TR("dialog.cancel"));
     setupButton(okButton, TR("dialog.ok"));
@@ -77,7 +84,14 @@ public:
     auto area = getLocalBounds().reduced(16, 10);
     auto row = area.removeFromTop(32);
     gridLabel.setBounds(row.removeFromLeft(94));
-    gridButton.setBounds(row.removeFromLeft(track < 0 ? 84 : 220).withTrimmedTop(4).withHeight(24));
+    gridButton.setBounds(row.removeFromLeft(84).withTrimmedTop(4).withHeight(24));
+    if (!tracks.isEmpty())
+    {
+      area.removeFromTop(6);
+      row = area.removeFromTop(32);
+      trackLabel.setBounds(row.removeFromLeft(134));
+      trackButton.setBounds(row.withTrimmedTop(4).withHeight(24));
+    }
     area.removeFromTop(6);
     row = area.removeFromTop(32);
     amountLabel.setBounds(row.removeFromLeft(94));
@@ -106,14 +120,23 @@ private:
     menu.setLookAndFeel(&pitchPopupMenu::getLookAndFeel());
     for (size_t i = 0; i < kGrids.size(); ++i)
       menu.addItem(static_cast<int>(i) + 1, kGrids[i].name, true, track < 0 && i == grid);
-    if (!tracks.isEmpty())
-    {
-      menu.addSectionHeader(TR("quantize.track_hits"));
-      for (int i = 0; i < tracks.size(); ++i)
-        menu.addItem(static_cast<int>(kGrids.size()) + 1 + i, tracks[i], true, track == i);
-    }
+    show(menu, gridButton);
+  }
+
+  void chooseTrack()
+  {
+    juce::PopupMenu menu;
+    menu.setLookAndFeel(&pitchPopupMenu::getLookAndFeel());
+    menu.addItem(static_cast<int>(grid) + 1, TR("quantize.no_track"), true, track < 0);
+    for (int i = 0; i < tracks.size(); ++i)
+      menu.addItem(static_cast<int>(kGrids.size()) + 1 + i, tracks[i], true, track == i);
+    show(menu, trackButton);
+  }
+
+  void show(juce::PopupMenu &menu, juce::Component &button)
+  {
     juce::Component::SafePointer<Content> safeThis(this);
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&gridButton),
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&button),
                        [safeThis](int result) {
                          auto *content = safeThis.getComponent();
                          if (content == nullptr || result <= 0)
@@ -129,8 +152,8 @@ public:
     track = index - static_cast<int>(kGrids.size());
     if (track < 0)
       grid = static_cast<size_t>(index);
-    gridButton.setButtonText(track < 0 ? juce::String(kGrids[grid].name) : tracks[track]);
-    resized();
+    gridButton.setButtonText(track < 0 ? juce::String(kGrids[grid].name) : juce::String("-"));
+    trackButton.setButtonText(track < 0 ? TR("quantize.no_track") : tracks[track]);
     preview();
   }
 
@@ -166,9 +189,9 @@ private:
   std::function<void(bool, float, TimeGrid)> onComplete;
   size_t grid = 5;
   int track = -1;
-  juce::Label amountLabel, gridLabel;
+  juce::Label amountLabel, gridLabel, trackLabel;
   MacroSlider amount;
-  CompactSelectionButton gridButton;
+  CompactSelectionButton gridButton, trackButton;
   juce::TextButton cancelButton, okButton;
   bool finished = false;
 };
@@ -190,7 +213,7 @@ void showPopup(juce::Component *parent, juce::Rectangle<int> anchorBounds,
   if (parent == nullptr)
     return;
   dismissPopup();
-  constexpr int width = 374, height = 124;
+  const int width = 374, height = tracks.isEmpty() ? 124 : 162;
   auto *content = new Content(initialQuarterNotes, tracks, std::move(onPreview), std::move(onComplete));
   content->setSize(width, height);
   const auto bounds = parent->getLocalBounds();

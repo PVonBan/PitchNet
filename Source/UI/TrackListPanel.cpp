@@ -1,6 +1,7 @@
 #include "TrackListPanel.h"
 #include "Accessibility/ScreenReaderAnnouncer.h"
 #include "Components/AppFont.h"
+#include "Components/DarkLookAndFeel.h"
 #include "../Utils/Localization.h"
 #include "../Utils/UI/Theme.h"
 #include "BinaryData.h"
@@ -9,11 +10,38 @@ namespace
 {
 constexpr float rowCorner = 6.0f;
 constexpr float borderThickness = 1.5f;
-constexpr int textInsetX = 15;
+constexpr int textInsetX = 32; // right of the tick
 constexpr float inactiveBorderAlpha = 0.3f;
 
 const juce::Colour activeFill{0xFF353535u};
 const juce::Colour inactiveText{0xFF9A9A9Au};
+
+// The tick at the left of a row: this track is edited with the active one.
+class Tick final : public juce::ToggleButton
+{
+public:
+    void paintButton(juce::Graphics& g, bool over, bool) override
+    {
+        const auto box = getLocalBounds().toFloat().withSizeKeepingCentre(13.0f, 13.0f);
+        const bool on = getToggleState();
+        if (on)
+        {
+            g.setColour(APP_COLOR_PRIMARY.withAlpha(isEnabled() ? 1.0f : 0.55f));
+            g.fillRoundedRectangle(box, 3.0f);
+            juce::Path mark;
+            mark.startNewSubPath(box.getX() + 3.0f, box.getCentreY());
+            mark.lineTo(box.getX() + 5.5f, box.getBottom() - 3.5f);
+            mark.lineTo(box.getRight() - 3.0f, box.getY() + 3.5f);
+            g.setColour(juce::Colours::white);
+            g.strokePath(mark, juce::PathStrokeType(1.6f));
+        }
+        else
+        {
+            g.setColour(juce::Colours::white.withAlpha(over ? 0.7f : 0.35f));
+            g.drawRoundedRectangle(box.reduced(0.5f), 3.0f, 1.0f);
+        }
+    }
+};
 } // namespace
 
 TrackListPanel::TrackListPanel()
@@ -32,6 +60,15 @@ TrackListPanel::TrackListPanel()
     useDawColourToggle.setToggleState(useDawTrackColour, juce::dontSendNotification);
     useDawColourToggle.addListener(this);
     addAndMakeVisible(useDawColourToggle);
+    followToggle.setClickingTogglesState(true);
+    followToggle.addListener(this);
+    addChildComponent(followToggle);
+    matchButton.setLookAndFeel(&DarkLookAndFeel::getInstance());
+    matchButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF3E3E3Eu));
+    matchButton.setColour(juce::TextButton::textColourOffId, APP_COLOR_TEXT_PRIMARY);
+    matchButton.setMouseClickGrabsKeyboardFocus(false);
+    matchButton.onClick = [this] { if (onMatchToLead) onMatchToLead(); };
+    addChildComponent(matchButton);
     refreshLocalisedText();
 }
 
@@ -39,6 +76,15 @@ void TrackListPanel::refreshLocalisedText()
 {
     setTitle(TR("panel.tracks"));
     useDawColourToggle.setTitle(TR("panel.use_daw_track_color"));
+    followToggle.setTitle(TR("tracks.others_follow"));
+    followToggle.setTooltip(TR("tracks.others_follow_tip"));
+    matchButton.setButtonText(TR("tracks.match_to_lead"));
+    matchButton.setTooltip(TR("tracks.match_to_lead_tip"));
+    for (size_t i = 0; i < ticks.size() && i < tracks.size(); ++i)
+    {
+        ticks[i]->setTitle(TR("tracks.edit_together") + ": " + tracks[i].name);
+        ticks[i]->setTooltip(TR("tracks.edit_together"));
+    }
     for (size_t i = 0; i < pinButtons.size(); ++i)
     {
         const auto name = (i < tracks.size()) ? tracks[i].name : juce::String();
@@ -188,6 +234,8 @@ void TrackListPanel::setUseDawTrackColour(bool use)
 
 void TrackListPanel::buttonClicked(juce::Button* button)
 {
+    if (button == &followToggle && onOthersFollowChanged)
+        onOthersFollowChanged(followToggle.getToggleState());
     if (button != &useDawColourToggle)
         return;
 
@@ -207,6 +255,9 @@ void TrackListPanel::rebuildPinButtons()
     for (auto& button : pinButtons)
         removeChildComponent(button.get());
     pinButtons.clear();
+    for (auto& tick : ticks)
+        removeChildComponent(tick.get());
+    ticks.clear();
 
     for (size_t i = 0; i < tracks.size(); ++i)
     {
@@ -229,6 +280,18 @@ void TrackListPanel::rebuildPinButtons()
         };
         addAndMakeVisible(*button);
         pinButtons.push_back(std::move(button));
+
+        auto tick = std::make_unique<Tick>();
+        tick->setTitle(TR("tracks.edit_together") + ": " + tracks[i].name);
+        tick->setTooltip(TR("tracks.edit_together"));
+        tick->setMouseClickGrabsKeyboardFocus(false);
+        tick->onClick = [this, i]
+        {
+            if (i < tracks.size() && i < ticks.size() && tracks[i].key != activeKey && onTrackJoinChanged)
+                onTrackJoinChanged(tracks[i].key, ticks[i]->getToggleState());
+        };
+        addAndMakeVisible(*tick);
+        ticks.push_back(std::move(tick));
     }
 }
 
@@ -241,7 +304,13 @@ void TrackListPanel::updatePinButtons()
         pinButtons[i]->setEnabled(!isActive);
         pinButtons[i]->setToggleState(!isActive && tracks[i].pinned,
                                       juce::dontSendNotification);
+        // The active track is always part of the edit.
+        ticks[i]->setEnabled(!isActive);
+        ticks[i]->setToggleState(isActive || tracks[i].joined, juce::dontSendNotification);
+        ticks[i]->setVisible(tracks.size() > 1);
     }
+    followToggle.setVisible(anyJoined());
+    matchButton.setVisible(anyJoined());
 }
 
 void TrackListPanel::layoutPinButtons()
@@ -252,6 +321,7 @@ void TrackListPanel::layoutPinButtons()
         pinButtons[i]->setBounds(getWidth() - pinRightInset - pinButtonWidth,
                                  rowY + (rowHeight - pinButtonHeight) / 2,
                                  pinButtonWidth, pinButtonHeight);
+        ticks[i]->setBounds(7, rowY, tickWidth, rowHeight);
     }
 }
 
@@ -265,9 +335,28 @@ int TrackListPanel::rowsHeight() const
     return n * rowHeight + (n - 1) * rowGap;
 }
 
+bool TrackListPanel::anyJoined() const
+{
+    for (const auto& track : tracks)
+        if (track.joined && track.key != activeKey)
+            return true;
+    return false;
+}
+
+int TrackListPanel::togetherHeight() const
+{
+    return anyJoined() ? switchRowHeight + switchGap + matchButtonHeight + switchGap : 0;
+}
+
+juce::Rectangle<int> TrackListPanel::followLabelBounds() const
+{
+    return anyJoined() ? juce::Rectangle<int>(0, rowsHeight() + switchGap, getWidth(), switchRowHeight).withTrimmedLeft(switchLabelX)
+                       : juce::Rectangle<int>();
+}
+
 juce::Rectangle<int> TrackListPanel::switchRowBounds() const
 {
-    return {0, rowsHeight() + switchGap, getWidth(), switchRowHeight};
+    return {0, rowsHeight() + switchGap + togetherHeight(), getWidth(), switchRowHeight};
 }
 
 juce::Rectangle<int> TrackListPanel::switchLabelBounds() const
@@ -284,6 +373,10 @@ void TrackListPanel::resized()
     useDawColourToggle.setBounds(row.withWidth(switchWidth)
                                      .withSizeKeepingCentre(switchWidth, 24)
                                      .translated(-3, 0));
+    followToggle.setBounds(juce::Rectangle<int>(0, rowsHeight() + switchGap, switchWidth, switchRowHeight)
+                               .withSizeKeepingCentre(switchWidth, 24)
+                               .translated(-3, 0));
+    matchButton.setBounds(0, rowsHeight() + 2 * switchGap + switchRowHeight, getWidth(), matchButtonHeight);
 }
 
 int TrackListPanel::rowAt(juce::Point<int> position) const
@@ -303,7 +396,8 @@ void TrackListPanel::mouseMove(const juce::MouseEvent& e)
 {
     const int index = rowAt(e.getPosition());
     const bool clickable = (index >= 0 && tracks[static_cast<size_t>(index)].key != activeKey)
-                           || switchLabelBounds().contains(e.getPosition());
+                           || switchLabelBounds().contains(e.getPosition())
+                           || followLabelBounds().contains(e.getPosition());
     setMouseCursor(clickable ? juce::MouseCursor::PointingHandCursor
                              : juce::MouseCursor::NormalCursor);
 }
@@ -317,6 +411,7 @@ void TrackListPanel::mouseDown(const juce::MouseEvent& e)
 {
     pressedRow = e.mods.isPopupMenu()                              ? -1
                  : switchLabelBounds().contains(e.getPosition())   ? -2
+                 : followLabelBounds().contains(e.getPosition())   ? -3
                                                                    : rowAt(e.getPosition());
 }
 
@@ -330,6 +425,12 @@ void TrackListPanel::mouseUp(const juce::MouseEvent& e)
     if (pressed == -2 && switchLabelBounds().contains(e.getPosition()))
     {
         useDawColourToggle.triggerClick();
+        return;
+    }
+
+    if (pressed == -3 && followLabelBounds().contains(e.getPosition()))
+    {
+        followToggle.triggerClick();
         return;
     }
 
@@ -349,15 +450,16 @@ void TrackListPanel::mouseUp(const juce::MouseEvent& e)
 void TrackListPanel::setTracks(const std::vector<MainViewTrackEntry>& newTracks,
                                const juce::String& newActiveKey)
 {
-    const bool countChanged = newTracks.size() != tracks.size();
+    const int height = getPreferredHeight();
+    const bool rowsChanged = newTracks.size() != tracks.size();
     tracks = newTracks;
     activeKey = newActiveKey;
 
-    if (countChanged)
+    if (rowsChanged)
         rebuildPinButtons();
     updatePinButtons();
 
-    if (countChanged)
+    if (rowsChanged || getPreferredHeight() != height)
     {
         resized(); // the switch sits below the rows
         if (onPreferredHeightChanged)
@@ -369,7 +471,7 @@ void TrackListPanel::setTracks(const std::vector<MainViewTrackEntry>& newTracks,
 
 int TrackListPanel::getPreferredHeight() const
 {
-    return rowsHeight() + switchGap + switchRowHeight;
+    return rowsHeight() + switchGap + togetherHeight() + switchRowHeight;
 }
 
 void TrackListPanel::paint(juce::Graphics& g)
@@ -380,6 +482,8 @@ void TrackListPanel::paint(juce::Graphics& g)
     g.setColour(APP_COLOR_TEXT_PRIMARY);
     g.drawFittedText(TR("panel.use_daw_track_color"), switchLabelBounds(),
                      juce::Justification::centredLeft, 2, 1.0f);
+    if (anyJoined())
+        g.drawFittedText(TR("tracks.others_follow"), followLabelBounds(), juce::Justification::centredLeft, 2, 1.0f);
 
     const auto font = AppFont::getFont(13.0f);
     g.setFont(font);
@@ -413,7 +517,7 @@ void TrackListPanel::paint(juce::Graphics& g)
         g.setColour(isActive ? colour : inactiveText);
         // Leave room for the pin button on the right.
         g.drawText(track.name,
-                   row.withTrimmedLeft(textInsetX)
+                   row.withTrimmedLeft(tracks.size() > 1 ? textInsetX : 15)
                        .withTrimmedRight(pinRightInset + pinButtonWidth + 4),
                    juce::Justification::centredLeft, true);
 

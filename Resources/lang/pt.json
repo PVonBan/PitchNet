@@ -175,6 +175,18 @@
   "menu.settings": "Configurações",
   "menu.view": "Exibir",
   "panel.language": "Idioma",
+  "tracks.edit_together": "Editar junto com a faixa mostrada",
+  "tracks.others_follow": "As outras acompanham",
+  "tracks.others_follow_tip": "Mover uma nota da faixa mostrada leva junto o que as faixas marcadas cantam com ela",
+  "tracks.match_to_lead": "Ajustar à principal...",
+  "tracks.match_to_lead_tip": "Aproxima a afinação e o tempo das faixas marcadas da faixa mostrada",
+  "tracks.joined_polyphonic": "Faixas com acordes não podem ser editadas junto com outras.",
+  "match.tuning": "Afinação",
+  "match.timing": "Tempo",
+  "param.detect_again": "Detectar novamente",
+  "param.detect_again_tip": "Procura as notas desta faixa outra vez. As edições são descartadas (com confirmação).",
+  "quantize.reference_track": "Faixa de referência",
+  "quantize.no_track": "Nenhuma",
   "panel.no_tracks": "Nenhuma faixa",
   "panel.parameters": "Parâmetros",
   "panel.pitch": "Afinação",
@@ -470,6 +482,5 @@
   "shape.fade_out": "Fade out",
   "shape.attack": "Ataque",
   "param.detector_percussive": "Bateria",
-  "tooltip.detector_percussive": "Bateria\nEncontra batidas em vez de notas, para bateria e percussão. Cada batida pode ser movida, quantizada, nivelada, afinada, copiada ou apagada com todo o seu som.",
-  "quantize.track_hits": "Batidas de uma faixa"
+  "tooltip.detector_percussive": "Bateria\nEncontra batidas em vez de notas, para bateria e percussão. Cada batida pode ser movida, quantizada, nivelada, afinada, copiada ou apagada com todo o seu som."
 }

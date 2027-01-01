@@ -175,6 +175,18 @@
   "menu.settings": "設定",
   "menu.view": "表示",
   "panel.language": "言語",
+  "tracks.edit_together": "表示中のトラックと一緒に編集",
+  "tracks.others_follow": "他のトラックも追従",
+  "tracks.others_follow_tip": "表示中のトラックのノートを動かすと、チェックしたトラックの同時に歌うノートも動きます",
+  "tracks.match_to_lead": "リードに合わせる...",
+  "tracks.match_to_lead_tip": "チェックしたトラックのチューニングとタイミングを表示中のトラックに近づけます",
+  "tracks.joined_polyphonic": "コードのトラックは他のトラックと一緒に編集できません。",
+  "match.tuning": "チューニング",
+  "match.timing": "タイミング",
+  "param.detect_again": "もう一度検出",
+  "param.detect_again_tip": "このトラックのノートを検出し直します。編集内容は破棄されます（事前に確認します）。",
+  "quantize.reference_track": "参照トラック",
+  "quantize.no_track": "なし",
   "panel.no_tracks": "トラックがありません",
   "panel.parameters": "パラメーター",
   "panel.pitch": "ピッチ",
@@ -468,6 +480,5 @@
   "shape.fade_out": "フェードアウト",
   "shape.attack": "アタック",
   "param.detector_percussive": "ドラム",
-  "tooltip.detector_percussive": "ドラム\n音程ではなく打撃を検出します（ドラム、パーカッション用）。各打撃は音全体ごと移動、クオンタイズ、音量調整、ピッチ変更、コピー、削除できます。",
-  "quantize.track_hits": "トラックの打点"
+  "tooltip.detector_percussive": "ドラム\n音程ではなく打撃を検出します（ドラム、パーカッション用）。各打撃は音全体ごと移動、クオンタイズ、音量調整、ピッチ変更、コピー、削除できます。"
 }

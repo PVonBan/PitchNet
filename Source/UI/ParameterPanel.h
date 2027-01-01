@@ -89,6 +89,7 @@ public:
     // detector. The owner decides whether that needs a new analysis (and asks
     // first when edits would be lost); without an owner the panel stores it.
     std::function<void(const AnalysisModeState&)> onAnalysisModeChangeRequested;
+    std::function<void()> onDetectAgainRequested; // the same analysis once more
 
     // MIDI card. Dragging the button asks the owner for a freshly written
     // .mid file and hands it to the OS as a file drag; a click saves instead.
@@ -180,6 +181,7 @@ private:
 
     juce::Label renderDeviceLabel;
     ComboSelectionButton renderDeviceButton;
+    juce::TextButton detectAgainButton;
 
     // The project's analysis mode (Vocal / Polyphonic): what the input-type
     // classifier decided, details in the tooltip, and a menu to override it

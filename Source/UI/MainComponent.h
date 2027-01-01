@@ -243,6 +243,10 @@ public:
       std::function<void(const juce::String &, bool)> callback) override {
     trackListPanel.onTrackPinChanged = std::move(callback);
   }
+  void setOnTrackJoinChanged(
+      std::function<void(const juce::String &, bool)> callback) override {
+    trackListPanel.onTrackJoinChanged = std::move(callback);
+  }
   bool getUseDawTrackColour() const override {
     return trackListPanel.getUseDawTrackColour();
   }
@@ -451,7 +455,7 @@ private:
   // The Input menu or the Analysis card asked for another mode or detector.
   // A change that needs a new analysis (standalone) asks first when the take
   // has edits, since they are discarded; anything else is just stored.
-  void requestAnalysisModeChange(const AnalysisModeState &next);
+  void requestAnalysisModeChange(const AnalysisModeState &next, bool again = false);
   void reanalyzeTake(const AnalysisModeState &next);
   // Renders a polyphonic take's edits (EditorController::renderPolyphonicAsync)
   // and hands the result to the audio engine without moving the playhead.

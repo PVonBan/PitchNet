@@ -1,4 +1,5 @@
 #include "ParameterPanel.h"
+#include "Components/DarkLookAndFeel.h"
 #include "Accessibility/AccessibleControlHelpers.h"
 #include "../Audio/IO/MidiExporter.h"
 #include "../Utils/Localization.h"
@@ -38,6 +39,7 @@ constexpr int kMidiExportRowGap = kRowGap + 1;
 constexpr int kSynthesisCardHeight =
     kInnerPadY + kSectionLabelHeight + kSectionLabelGap + kRadioRowHeight +
     (kRowGap + 1) + kControlRowHeight + // Input (classifier result)
+    (kRowGap + 1) + kControlRowHeight + // Detect again
     kInnerPadY;
 
 // The inference device row is optional: it adds itself, leading gap included,
@@ -387,6 +389,12 @@ ParameterPanel::ParameterPanel()
     addAndMakeVisible(analysisModeLabel);
     analysisModeLabel.setColour(juce::Label::textColourId, juce::Colour(0xFFE6E6E6u));
     analysisModeLabel.setFont(AppFont::getFont(15.0f));
+    detectAgainButton.setLookAndFeel(&DarkLookAndFeel::getInstance());
+    detectAgainButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF3E3E3Eu));
+    detectAgainButton.setColour(juce::TextButton::textColourOffId, juce::Colour(0xFFE6E6E6u));
+    detectAgainButton.setMouseClickGrabsKeyboardFocus(false);
+    detectAgainButton.onClick = [this] { if (onDetectAgainRequested) onDetectAgainRequested(); };
+    addAndMakeVisible(detectAgainButton);
     addAndMakeVisible(analysisModeButton);
     analysisModeButton.addListener(this);
 
@@ -529,6 +537,7 @@ ParameterPanel::ParameterPanel()
 
 ParameterPanel::~ParameterPanel()
 {
+    detectAgainButton.setLookAndFeel(nullptr);
     brightnessSlider.setLookAndFeel(nullptr);
 }
 
@@ -671,6 +680,8 @@ void ParameterPanel::resized()
             juce::jmax(52, juce::GlyphArrangement::getStringWidthInt(
                                AppFont::getFont(15.0f), analysisModeLabel.getText()) + 8)));
         analysisModeButton.setBounds(inputRow.reduced(0, 2));
+        bounds.removeFromTop(rowGap + 1);
+        detectAgainButton.setBounds(bounds.removeFromTop(kControlRowHeight).reduced(0, 1));
     }
 
     if (renderDeviceRowVisible)
@@ -1076,6 +1087,8 @@ void ParameterPanel::refreshLocalisedText()
 
     renderDeviceLabel.setText(TR("param.device"), juce::dontSendNotification);
     analysisModeLabel.setText(TR("param.input_type"), juce::dontSendNotification);
+    detectAgainButton.setButtonText(TR("param.detect_again"));
+    detectAgainButton.setTooltip(TR("param.detect_again_tip"));
     refreshAnalysisModeRow();
 
     referenceLabel.setText(TR("param.reference_a4"), juce::dontSendNotification);
@@ -1519,6 +1532,7 @@ void ParameterPanel::refreshAnalysisModeRow()
 {
     const bool classified = project != nullptr && project->getAnalysisMode().classified;
     analysisModeButton.setEnabled(classified);
+    detectAgainButton.setEnabled(classified);
     if (!classified)
     {
         const auto noneText = TR("param.input_type_none");

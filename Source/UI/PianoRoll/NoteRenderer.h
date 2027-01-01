@@ -49,7 +49,7 @@ public:
   void setGreyscale(bool shouldUseGreyscale) { greyscale = shouldUseGreyscale; }
   // Pinned tracks: stroke each note body in this colour. Combine with
   // setFillBodies(false) to draw the outline on its own.
-  void setOutlineColour(std::optional<juce::Colour> colour) { outlineColour = colour; }
+  void setOutlineColour(std::optional<juce::Colour> colour, float fill = 0.5f) { outlineColour = colour; outlineFill = fill; }
   void setFillBodies(bool shouldFill) { fillBodies = shouldFill; }
   void setPreviewPlaybackState(bool active, int startFrame, int endFrame,
                                double currentTime)
@@ -79,6 +79,7 @@ private:
   bool showBreathsAndSibilance = true;
   bool greyscale = false;
   std::optional<juce::Colour> outlineColour;
+  float outlineFill = 0.5f; // how opaque the body is filled in that colour
   bool fillBodies = true;
   bool previewPlaybackActive = false;
   int previewStartFrame = 0;

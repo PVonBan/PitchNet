@@ -566,6 +566,7 @@ private:
   // Regions whose place the host really changed, until they are followed: a
   // host may also send every region's properties again as they are.
   std::set<juce::ARAPlaybackRegion *> movedRegions;
+  bool newClipInEdit = false; // a clip not seen before came in this edit cycle
   void stopAnalysisThread();
 
   struct AnalysisState {

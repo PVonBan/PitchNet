@@ -175,6 +175,18 @@
   "menu.settings": "Settings",
   "menu.view": "View",
   "panel.language": "Language",
+  "tracks.edit_together": "Edit together with the track shown",
+  "tracks.others_follow": "Others follow",
+  "tracks.others_follow_tip": "Moving a note of the track shown takes what the ticked tracks sing with it along",
+  "tracks.match_to_lead": "Match to lead...",
+  "tracks.match_to_lead_tip": "Draws the ticked tracks' tuning and timing to the track shown",
+  "tracks.joined_polyphonic": "Tracks with chords can't be edited together with others.",
+  "match.tuning": "Tuning",
+  "match.timing": "Timing",
+  "param.detect_again": "Detect again",
+  "param.detect_again_tip": "Finds the notes of this track once more. Its edits are discarded (you are asked first).",
+  "quantize.reference_track": "Reference track",
+  "quantize.no_track": "None",
   "panel.no_tracks": "No tracks",
   "panel.parameters": "Parameters",
   "panel.pitch": "Pitch",
@@ -596,6 +608,5 @@
   "shape.fade_out": "Fade Out",
   "shape.attack": "Attack",
   "param.detector_percussive": "Drums",
-  "tooltip.detector_percussive": "Drums\nFinds hits instead of pitches, for drums and percussion. Each hit can be moved, quantized, leveled, re-pitched, copied or deleted with all of its sound.",
-  "quantize.track_hits": "Hits of a Track"
+  "tooltip.detector_percussive": "Drums\nFinds hits instead of pitches, for drums and percussion. Each hit can be moved, quantized, leveled, re-pitched, copied or deleted with all of its sound."
 }

@@ -404,6 +404,25 @@ void PianoRollWorkspaceView::showLevelingPopup()
       });
 }
 
+void PianoRollWorkspaceView::showMatchToLeadPopup()
+{
+  dismissPitchCenterPopup();
+  if (pianoRoll.getProject() == nullptr)
+    return;
+  juce::Component::SafePointer<PianoRollWorkspaceView> safeThis(this);
+  const auto anchor = juce::Rectangle<int>(pianoCard.getRight(), pianoCard.getY(), 0, 0);
+  LevelingDialog::showPopup(this, anchor,
+      [safeThis](float tuning, float timing) {
+        if (safeThis) safeThis->pianoRoll.previewMatchToLead(tuning, timing);
+      },
+      [safeThis](bool accepted, float tuning, float timing) {
+        if (!safeThis) return;
+        safeThis->pianoRoll.finishMatchToLead(accepted, tuning, timing);
+        safeThis->refreshOverview();
+      },
+      LevelingDialog::Sliders{TR("match.tuning"), TR("match.timing"), 80.0f, 60.0f});
+}
+
 void PianoRollWorkspaceView::showTimeQuantizePopup()
 {
   dismissPitchCenterPopup();
@@ -646,6 +665,7 @@ void PianoRollWorkspaceView::showPitchCenterPopup()
               center.note->setMidiNoteFromPitchCorrection(sourceMidi);
           }
         }
+        pianoRoll.refreshJoinedNotes();
         pianoRoll.repaint();
       },
       [safeThis, states, amount, previewEdited, centerWasEdited, refreshCurves, renderPreview,

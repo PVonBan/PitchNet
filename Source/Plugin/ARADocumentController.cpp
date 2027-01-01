@@ -2012,6 +2012,23 @@ void PitchNetDocumentController::didEndEditing(juce::ARADocument *document) {
   // refresh only notifies the editor when the result actually changed.
   refreshHostMusicalTimeline();
 
+  // The editor stays on the clip it shows, whichever one this cycle was about
+  // (a render of another track's clip ends up here too); only a clip that is
+  // new, or the host's selection, moves it.
+  const bool clipAdded = std::exchange(newClipInEdit, false);
+  if (auto *processor = getRegionCanvasProcessor();
+      !clipAdded && processor != nullptr && processor->getMainComponent() != nullptr &&
+      currentDocument != nullptr)
+    for (auto *source : currentDocument->getAudioSources<juce::ARAAudioSource>())
+      for (auto *modification : source->getAudioModifications())
+        for (auto *region : modification->getPlaybackRegions<juce::ARAPlaybackRegion>())
+          if (region != currentPlaybackRegion &&
+              pitchnetRegionSelector(*region) == processor->getActiveAraRegionSelector()) {
+            currentPlaybackRegion = region;
+            currentRegionSequence = region->getRegionSequence();
+            currentAudioSource = source;
+          }
+
   if (auto *processor = getRegionCanvasProcessor();
       processor != nullptr && currentPlaybackRegion != nullptr) {
     // With an editor open, show the region. Without one (a host that only
@@ -2134,6 +2151,10 @@ void PitchNetDocumentController::didAddPlaybackRegionToAudioModification(
   currentAudioSource = audioSource;
   currentDocument = document;
   currentPlaybackRegion = playbackRegion;
+  if (auto *processor = getRegionCanvasProcessor();
+      playbackRegion != nullptr && processor != nullptr &&
+      !processor->hasAraRegionProject(pitchnetRegionKey(*playbackRegion)))
+    newClipInEdit = true;
   if (playbackRegion &&
       std::find(currentPlaybackRegions.begin(), currentPlaybackRegions.end(),
                 playbackRegion) == currentPlaybackRegions.end())

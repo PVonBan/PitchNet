@@ -877,7 +877,7 @@ void PianoRollComponent::beginInactiveMacroPreview(
 {
   if (!trackViewMode || !regionPreviews || !inactiveMacroPreviews.empty()) return;
   for (const auto& region : *regionPreviews) {
-    if (region.active || region.pinned || !region.project) continue;
+    if (region.active || region.pinned || !region.project) continue; // (joined tracks: refreshJoinedNotes)
     auto target = std::find_if(targets.begin(), targets.end(), [&](const auto& item)
         { return item.project == region.sourceProject; });
     if (target == targets.end() || (target->isValid && !target->isValid())) continue;
@@ -1282,8 +1282,8 @@ void PianoRollComponent::drawPinnedTrackNotes(
         previewNoteRenderer->setProject(region.project.get());
         previewNoteRenderer->setFillBodies(false);
         previewNoteRenderer->setOutlineColour(
-            region.outlineColour);
-        previewNoteRenderer->draw(lg, NoteRenderer::Pass::Body, false,
+            region.outlineColour, region.joined ? 0.85f : 0.5f);
+        previewNoteRenderer->draw(lg, NoteRenderer::Pass::Body, region.joined,
                                   getWidth());
       }
     }
@@ -2055,6 +2055,12 @@ std::set<int> PianoRollComponent::selectedKeys() const
     for (const auto &note : project->getNotes())
       if (!note.isRest() && note.isSelected())
         add(note.getAdjustedMidiNote());
+  if (regionPreviews)
+    for (const auto &region : *regionPreviews)
+      if (region.joined && region.project)
+        for (const auto &note : region.project->getNotes())
+          if (!note.isRest() && note.isSelected())
+            add(note.getAdjustedMidiNote());
   return keys;
 }
 
@@ -2128,36 +2134,28 @@ std::function<double(double)> PianoRollComponent::toTimeGrid(const TimeGrid &gri
 
 std::vector<NoteTimingState> PianoRollComponent::quantizedTiming(float amount, const TimeGrid &grid) const
 {
+  if (project == nullptr)
+    return {};
+  const auto selected = [](const Note &note) { return !note.isRest() && note.isSelected(); };
+  const bool some = std::any_of(project->getNotes().begin(), project->getNotes().end(), selected);
+  return quantizedTiming(*project, some, 0.0, amount, grid);
+}
+
+std::vector<NoteTimingState> PianoRollComponent::quantizedTiming(Project &owner, bool selectedOnly, double toCanvas,
+                                                                 float amount, const TimeGrid &grid) const
+{
   std::vector<NoteTimingState> states;
-  if (project == nullptr || coordMapper == nullptr)
+  if (coordMapper == nullptr)
     return states;
-  std::vector<Note *> notes;
-  bool selected = false;
-  for (auto &note : project->getNotes())
-    if (!note.isRest())
-    {
-      notes.push_back(&note);
-      selected = selected || note.isSelected();
-    }
-  std::stable_sort(notes.begin(), notes.end(),
-                   [](const Note *a, const Note *b) { return a->getStartFrame() < b->getStartFrame(); });
+  const auto notes = notesInOrder(owner);
+  const auto spans = timingSpans(owner, notes, selectedOnly);
   std::vector<double> starts;
-  std::vector<CorrectionMacros::Span> spans;
   for (const auto *note : notes)
-  {
-    CorrectionMacros::Span span{note->getStartFrame(), note->getEndFrame(), !selected || note->isSelected(), 0, 0};
-    const auto region = timingRegions::getSourceRegion(*project, *note);
-    if (timingRegions::isFirstNote(*project, *note))
-      span.lead = std::max(0, note->getSrcStartFrame() - region.start);
-    if (timingRegions::isLastNote(*project, *note))
-      span.tail = std::max(0, region.end - note->getSrcEndFrame());
-    spans.push_back(span);
-    starts.push_back(framesToSeconds(note->getStartFrame()));
-  }
+    starts.push_back(framesToSeconds(note->getStartFrame()) + toCanvas);
   auto move = CorrectionMacros::quantizeStarts(starts, toTimeGrid(grid), amount / 100.0, 0.0);
   for (auto &m : move)
     m = m * SAMPLE_RATE / HOP_SIZE;
-  const auto placed = CorrectionMacros::quantizeSpans(spans, move, project->getAudioData().getNumFrames());
+  const auto placed = CorrectionMacros::quantizeSpans(spans, move, owner.getAudioData().getNumFrames());
   for (size_t i = 0; i < notes.size(); ++i)
     states.push_back({notes[i], placed[i].start, placed[i].end});
   return states;
@@ -2192,6 +2190,8 @@ void PianoRollComponent::finishTimeQuantize(bool accepted, float amount, const T
   }
   for (auto &note : project->getNotes())
     note.clearTimingPreview();
+  if (accepted && amount > 0.0f && quantizeTracksTogether(amount, grid))
+    return;
   if (accepted && amount > 0.0f)
   {
     const auto after = quantizedTiming(amount, grid);
@@ -2262,18 +2262,24 @@ void PianoRollComponent::finishShape(bool accepted, const NoteShape &shape)
 
 std::vector<float> PianoRollComponent::leveledVolumes(float quietUp, float loudDown) const
 {
-  const auto &audio = project->getAudioData().originalWaveform;
+  return leveledVolumes(*project, levelingNotes, levelingVolumes, quietUp, loudDown);
+}
+
+std::vector<float> PianoRollComponent::leveledVolumes(const Project &owner, const std::vector<Note *> &notes,
+                                                      const std::vector<float> &before, float quietUp, float loudDown)
+{
+  const auto &audio = owner.getAudioData().originalWaveform;
   std::vector<float> levels;
-  for (size_t i = 0; i < levelingNotes.size(); ++i)
+  for (size_t i = 0; i < notes.size(); ++i)
   {
-    const int from = juce::jlimit(0, audio.getNumSamples(), levelingNotes[i]->getSrcStartFrame() * HOP_SIZE);
-    const int to = juce::jlimit(from, audio.getNumSamples(), levelingNotes[i]->getSrcEndFrame() * HOP_SIZE);
+    const int from = juce::jlimit(0, audio.getNumSamples(), notes[i]->getSrcStartFrame() * HOP_SIZE);
+    const int to = juce::jlimit(from, audio.getNumSamples(), notes[i]->getSrcEndFrame() * HOP_SIZE);
     const float rms = to > from && audio.getNumChannels() > 0 ? audio.getRMSLevel(0, from, to - from) : 0.0f;
-    levels.push_back(juce::Decibels::gainToDecibels(rms, -80.0f) + levelingVolumes[i]);
+    levels.push_back(juce::Decibels::gainToDecibels(rms, -80.0f) + before[i]);
   }
   auto volumes = CorrectionMacros::levelChanges(levels, quietUp / 100.0f, loudDown / 100.0f);
   for (size_t i = 0; i < volumes.size(); ++i)
-    volumes[i] = juce::jlimit(-24.0f, 12.0f, levelingVolumes[i] + volumes[i]);
+    volumes[i] = juce::jlimit(-24.0f, 12.0f, before[i] + volumes[i]);
   return volumes;
 }
 
@@ -2317,6 +2323,13 @@ void PianoRollComponent::finishLeveling(bool accepted, float quietUp, float loud
     const auto after = leveledVolumes(quietUp, loudDown);
     for (size_t i = 0; i < levelingNotes.size(); ++i)
       levelingNotes[i]->setVolumeDb(levelingVolumes[i]);
+    if (accepted && levelTracksTogether(quietUp, loudDown))
+    {
+      levelingNotes.clear();
+      levelingVolumes.clear();
+      repaint();
+      return;
+    }
     if (accepted && after != levelingVolumes)
     {
       std::vector<float> balances;
@@ -2510,7 +2523,7 @@ std::vector<juce::Rectangle<float>> PianoRollComponent::trackNoteBounds(const No
   std::vector<juce::Rectangle<float>> result;
   if (!regionPreviews) return result;
   for (const auto& region : *regionPreviews) {
-    if (region.pinned || region.sourceProject != &owner) continue;
+    if (!region.editable() || region.sourceProject != &owner) continue;
     const double offset = region.projectHostOffsetSeconds - framesToSeconds(region.sourceFirstFrame);
     const double start = framesToSeconds(note.getVisualStartFrame()) + offset;
     const double end = framesToSeconds(note.getVisualEndFrame()) + offset;
@@ -2527,7 +2540,7 @@ void PianoRollComponent::syncTrackPreviewSelection()
 {
   if (regionPreviews)
     for (const auto& region : *regionPreviews) {
-      if (region.active || region.pinned || !region.project || !region.sourceProject) continue;
+      if (region.active || !region.editable() || !region.project || !region.sourceProject) continue;
       auto target = std::find_if(trackGestureTargets.begin(), trackGestureTargets.end(),
           [&](const auto& item) { return item.project == region.sourceProject; });
       if (target == trackGestureTargets.end() || (target->isValid && !target->isValid())) continue;
@@ -2540,6 +2553,7 @@ void PianoRollComponent::syncTrackPreviewSelection()
           }
     }
   inactiveLayer = {};
+  pinnedLayer = {};
   repaint();
 }
 
@@ -2554,12 +2568,18 @@ bool PianoRollComponent::beginTrackGesture(const juce::MouseEvent& e)
   if ((hoveredNote && pitchToolHandles && pitchToolHandles->containsLayoutPoint(worldX, worldY)) ||
       findPreviewButtonNoteAt(worldX, worldY)) return false;
   Note* hit = nullptr;
+  const TrackPitchMacroTarget* hitTarget = nullptr;
   std::vector<Project*> selectedOwners;
   trackGestureNotes.clear();
+  trackGestureSnap.reset();
   for (auto& target : trackGestureTargets) {
     for (auto* note : collectPitchMacroNotes(*target.project, true, target.frames)) {
+      // (where notes lie on one another, the active track's is meant)
       for (const auto& bounds : trackNoteBounds(*note, *target.project))
-        if (bounds.contains(e.position)) hit = note;
+        if (bounds.contains(e.position) && (hit == nullptr || !target.joined)) {
+          hit = note;
+          hitTarget = &target;
+        }
       if (note->isSelected()) {
         trackGestureNotes.push_back({note, target.project, note->getMidiNote(), note->getMidiNote()});
         if (std::find(selectedOwners.begin(), selectedOwners.end(), target.project) == selectedOwners.end())
@@ -2568,6 +2588,32 @@ bool PianoRollComponent::beginTrackGesture(const juce::MouseEvent& e)
     }
   }
   const bool additive = e.mods.isCommandDown() || e.mods.isCtrlDown() || e.mods.isShiftDown();
+  // Another ticked track's note, or with "Others follow" any note of this one,
+  // is dragged here, with everything that goes along.
+  if (hit && !additive && (hitTarget->joined || (othersFollow && hasJoinedTargets(trackGestureTargets)))) {
+    if (!hit->isSelected()) {
+      for (auto& target : trackGestureTargets)
+        for (auto& note : target.project->getNotes()) note.setSelected(false);
+      hit->setSelected(true);
+      trackGestureNotes = {{hit, hitTarget->project, hit->getMidiNote(), hit->getMidiNote()}};
+    }
+    const size_t own = trackGestureNotes.size();
+    addFollowers(trackGestureTargets, trackGestureNotes);
+    const bool several = std::any_of(trackGestureNotes.begin(), trackGestureNotes.end(),
+                                     [&](const auto& item) { return item.owner != project; });
+    if (several || trackGestureNotes.size() > own) {
+      std::vector<Note*> activeNotes;
+      for (const auto& item : trackGestureNotes)
+        if (item.owner == project) activeNotes.push_back(item.note);
+      beginMacroCurvePreview(activeNotes);
+      beginInactiveMacroPreview(trackGestureTargets);
+      syncTrackPreviewSelection();
+      trackGestureSnap = hit->getMidiNote();
+      trackGestureActive = true;
+      trackGestureStart = trackGestureEnd = e.position;
+      return true;
+    }
+  }
   if (hit && additive) {
     hit->setSelected(!hit->isSelected());
     syncTrackPreviewSelection();
@@ -2618,13 +2664,15 @@ void PianoRollComponent::updateTrackGesture(const juce::MouseEvent& e)
     syncTrackPreviewSelection();
   } else {
     float delta = (trackGestureStart.y - e.position.y) / pixelsPerSemitone;
-    if (snapToSemitoneDrag != e.mods.isAltDown()) delta = std::round(delta);
+    const bool snaps = snapToSemitoneDrag != e.mods.isAltDown();
+    if (snaps) delta = trackGestureSnap ? pitchEditor->getSnappedDragOffset(delta, *trackGestureSnap) : std::round(delta);
     for (auto& item : trackGestureNotes) {
       auto target = std::find_if(trackGestureTargets.begin(), trackGestureTargets.end(),
           [&](const auto& target) { return target.project == item.owner; });
       if (target != trackGestureTargets.end() && (!target->isValid || target->isValid()))
-        item.note->setMidiNote(item.midi + delta);
+        item.note->setMidiNote(item.follows && snaps ? followingMidi(item.midi, delta) : item.midi + delta);
     }
+    refreshJoinedNotes();
     repaint();
   }
 }
@@ -2643,54 +2691,21 @@ void PianoRollComponent::finishTrackGesture()
   }), notes.end());
   for (auto& item : notes) item.finalMidi = item.note->getMidiNote();
   if (std::none_of(notes.begin(), notes.end(), [](const auto& item) {
-      return std::abs(item.finalMidi - item.midi) > 0.0001f; })) { repaint(); return; }
-  // The undo step keeps its notes by id; see NoteRef.
-  struct DraggedNote {
-    NoteRef note;
-    Project* owner;
-    float midi, finalMidi;
-  };
-  std::vector<DraggedNote> dragged;
-  for (const auto& item : notes)
-    dragged.push_back({item.note, item.owner, item.midi, item.finalMidi});
-  auto safe = juce::Component::SafePointer<PianoRollComponent>(this);
-  auto apply = [safe, dragged, targets](bool redo) {
-    if (!safe) return;
-    for (const auto& target : targets) {
-      if (target.isValid && !target.isValid()) continue;
-      int first = std::numeric_limits<int>::max(), last = -1;
-      for (const auto& item : dragged) {
-        if (item.owner != target.project) continue;
-        auto* note = item.note.get(*target.project);
-        if (note == nullptr) continue;
-        note->setMidiNote(redo ? item.finalMidi : item.midi);
-        note->markDirty(); note->markSynthDirty();
-        first = std::min(first, note->getStartFrame());
-        last = std::max(last, note->getEndFrame());
-      }
-      if (last < first) continue;
-      PitchCurveProcessor::rebuildBaseFromNotes(*target.project);
-      target.project->markNoteEditDirtyRange(first, last);
-      target.project->setModified(true);
-      if (target.project == safe->project) {
-        if (safe->onPitchEdited) safe->onPitchEdited();
-        if (safe->onPitchEditFinished) safe->onPitchEditFinished();
-      } else if (target.onChanged) target.onChanged(true);
-    }
-    safe->invalidateBasePitchCache(); safe->repaint();
-  };
-  class TrackDragAction final : public UndoableAction {
-  public:
-    explicit TrackDragAction(std::function<void(bool)> apply) : apply(std::move(apply)) {}
-    void undo() override { apply(false); }
-    void redo() override { apply(true); }
-    juce::String getName() const override { return "Drag Track Notes"; }
-    bool ownsProjectContext() const override { return true; }
-    bool requiresAudioResynthesis() const override { return false; }
-  private: std::function<void(bool)> apply;
-  };
-  apply(true);
-  if (undoManager) undoManager->addAction(std::make_unique<TrackDragAction>(apply));
+      return std::abs(item.finalMidi - item.midi) > 0.0001f; })) {
+    updatePitchToolHandlesFromSelection();
+    updatePreviewButtonBounds();
+    repaint();
+    return;
+  }
+  std::vector<TrackNoteEdit> edits;
+  for (const auto& item : notes) {
+    TrackNoteEdit edit{item.note, item.owner, TrackNoteState::of(*item.note), TrackNoteState::of(*item.note)};
+    edit.before.midi = item.midi;
+    edits.push_back(edit);
+  }
+  commitTrackEdits(std::move(edits), targets, "Drag Track Notes");
+  updatePitchToolHandlesFromSelection();
+  updatePreviewButtonBounds();
 }
 
 void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
@@ -4101,6 +4116,8 @@ bool PianoRollComponent::nudgeSelectedNotesBySemitones(float semitoneDelta,
 {
   if (project == nullptr || std::abs(semitoneDelta) < 1.0e-6f)
     return false;
+  if (commitNow && !useScaleSteps && nudgeTracksTogether(semitoneDelta))
+    return true;
 
   auto selectedNotes = project->getSelectedNotes();
   if (selectedNotes.empty())

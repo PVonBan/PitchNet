@@ -175,6 +175,18 @@
   "menu.settings": "Ajustes",
   "menu.view": "Ver",
   "panel.language": "Idioma",
+  "tracks.edit_together": "Editar junto con la pista mostrada",
+  "tracks.others_follow": "Las demás siguen",
+  "tracks.others_follow_tip": "Al mover una nota de la pista mostrada se mueve lo que las pistas marcadas cantan con ella",
+  "tracks.match_to_lead": "Ajustar a la principal...",
+  "tracks.match_to_lead_tip": "Acerca la afinación y el tiempo de las pistas marcadas a la pista mostrada",
+  "tracks.joined_polyphonic": "Las pistas con acordes no se pueden editar junto con otras.",
+  "match.tuning": "Afinación",
+  "match.timing": "Tiempo",
+  "param.detect_again": "Detectar de nuevo",
+  "param.detect_again_tip": "Vuelve a buscar las notas de esta pista. Se descartan sus ediciones (se pregunta antes).",
+  "quantize.reference_track": "Pista de referencia",
+  "quantize.no_track": "Ninguna",
   "panel.no_tracks": "Sin pistas",
   "panel.parameters": "Parámetros",
   "panel.pitch": "Tono",
@@ -589,6 +601,5 @@
   "shape.fade_out": "Fundido de salida",
   "shape.attack": "Ataque",
   "param.detector_percussive": "Batería",
-  "tooltip.detector_percussive": "Batería\nEncuentra golpes en lugar de notas, para batería y percusión. Cada golpe se puede mover, cuantizar, nivelar, afinar, copiar o borrar con todo su sonido.",
-  "quantize.track_hits": "Golpes de una pista"
+  "tooltip.detector_percussive": "Batería\nEncuentra golpes en lugar de notas, para batería y percusión. Cada golpe se puede mover, cuantizar, nivelar, afinar, copiar o borrar con todo su sonido."
 }

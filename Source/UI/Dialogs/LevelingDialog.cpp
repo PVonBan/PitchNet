@@ -13,11 +13,11 @@ class Content final : public juce::Component
 {
 public:
   Content(std::function<void(float, float)> preview,
-          std::function<void(bool, float, float)> completed)
+          std::function<void(bool, float, float)> completed, const Sliders &sliders)
       : onPreview(std::move(preview)), onComplete(std::move(completed))
   {
-    quietLabel.setText(TR("leveling.quiet"), juce::dontSendNotification);
-    loudLabel.setText(TR("leveling.loud"), juce::dontSendNotification);
+    quietLabel.setText(sliders.first.isEmpty() ? TR("leveling.quiet") : sliders.first, juce::dontSendNotification);
+    loudLabel.setText(sliders.second.isEmpty() ? TR("leveling.loud") : sliders.second, juce::dontSendNotification);
     for (auto *label : {&quietLabel, &loudLabel})
     {
       label->setFont(AppFont::getFont(15.0f));
@@ -35,6 +35,9 @@ public:
       addAndMakeVisible(slider);
     }
 
+    quiet.setValue(sliders.firstValue, juce::dontSendNotification);
+    loud.setValue(sliders.secondValue, juce::dontSendNotification);
+
     setupButton(cancelButton, TR("dialog.cancel"));
     setupButton(okButton, TR("dialog.ok"));
     cancelButton.onClick = [this] { finish(false); };
@@ -50,6 +53,11 @@ public:
   }
 
   void cancel() { finish(false); }
+  void showStart() // what the amounts it opens with do
+  {
+    if (quiet.getValue() > 0.0 || loud.getValue() > 0.0)
+      preview();
+  }
 
   void paint(juce::Graphics &g) override
   {
@@ -130,13 +138,14 @@ void dismissPopup()
 
 void showPopup(juce::Component *parent, juce::Rectangle<int> anchorBounds,
                std::function<void(float, float)> onPreview,
-               std::function<void(bool, float, float)> onComplete)
+               std::function<void(bool, float, float)> onComplete,
+               const Sliders &sliders)
 {
   if (parent == nullptr)
     return;
   dismissPopup();
   constexpr int width = 374, height = 124;
-  auto *content = new Content(std::move(onPreview), std::move(onComplete));
+  auto *content = new Content(std::move(onPreview), std::move(onComplete), sliders);
   content->setSize(width, height);
   const auto bounds = parent->getLocalBounds();
   parent->addAndMakeVisible(content);
@@ -144,6 +153,7 @@ void showPopup(juce::Component *parent, juce::Rectangle<int> anchorBounds,
                      juce::jlimit(0, juce::jmax(0, bounds.getHeight() - height), anchorBounds.getY()), width, height);
   content->toFront(false);
   activePopup = content;
+  content->showStart();
 }
 
 } // namespace LevelingDialog
