@@ -170,6 +170,7 @@ juce::String MusicalSpeechFormatter::formatScale(ScaleMode mode, int rootNote)
         case ScaleMode::WholeTone:          modeName = TR("scale.whole_tone"); break;
         case ScaleMode::None:
         case ScaleMode::Chromatic:          break;
+        default:                            modeName = TR("scale.custom"); break;
     }
     return root + " " + modeName;
 }

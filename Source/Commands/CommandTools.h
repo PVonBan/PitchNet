@@ -90,7 +90,7 @@ inline juce::String scaleName(ScaleMode mode)
         case ScaleMode::PhrygianDominant: return "phrygian dominant";
         case ScaleMode::WholeTone: return "whole tone";
     }
-    return {};
+    return isCustomScale(mode) ? "custom" : "";
 }
 
 inline juce::int64 revision(CommandHost& host)

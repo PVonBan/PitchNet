@@ -482,8 +482,8 @@ bool ProjectSerializer::fromJson(Project& project, const juce::var& json) {
     {
         const int scaleModeValue = static_cast<int>(json.getProperty(
             "scaleMode", static_cast<int>(ScaleMode::Chromatic)));
-        if (scaleModeValue >= static_cast<int>(ScaleMode::Chromatic) &&
-            scaleModeValue <= static_cast<int>(ScaleMode::WholeTone))
+        if (scaleModeValue == static_cast<int>(ScaleMode::Chromatic) ||
+            isKeyScale(static_cast<ScaleMode>(scaleModeValue)))
             project.setScaleMode(static_cast<ScaleMode>(scaleModeValue));
         else
             project.setScaleMode(ScaleMode::Chromatic);
@@ -494,8 +494,7 @@ bool ProjectSerializer::fromJson(Project& project, const juce::var& json) {
             activeMode != ScaleMode::Chromatic ? activeMode : ScaleMode::Major;
         const int preferredModeValue = static_cast<int>(json.getProperty(
             "preferredScaleMode", static_cast<int>(preferredDefault)));
-        if (preferredModeValue >= static_cast<int>(ScaleMode::Major) &&
-            preferredModeValue <= static_cast<int>(ScaleMode::WholeTone))
+        if (isKeyScale(static_cast<ScaleMode>(preferredModeValue)))
             project.setPreferredScaleMode(
                 static_cast<ScaleMode>(preferredModeValue));
     }

@@ -5,7 +5,10 @@
 #include "../Utils/Localization.h"
 #include "Components/StyledWidgets.h"
 #include <functional>
+#include <memory>
 #include <optional>
+
+class CustomScalePanel;
 
 class ScaleSelectionControl : public CompactSelectionButton
 {
@@ -26,6 +29,10 @@ public:
     std::function<void(std::optional<ScaleMode>)> onScaleModePreviewChanged;
     std::function<void()> onPreferredWidthChanged;
     std::function<void()> onTuningChanged; // the project's master tuning or scale tuning
+
+    /** The notes of a scale of the user's own, over the root: switched on and off, heard by the macros at once. */
+    void showCustomScale();
+    std::unique_ptr<CustomScalePanel> makeCustomScalePanel();
 
     void previewScaleRoot(std::optional<int> rootNote);
     void previewScaleMode(std::optional<ScaleMode> mode);

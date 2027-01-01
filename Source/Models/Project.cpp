@@ -323,7 +323,7 @@ void Project::setUseProjectKey(bool inherit)
 void Project::setProjectKey(int root, ScaleMode mode)
 {
     macroParameters->projectKeyRoot = juce::jlimit(0, 11, root);
-    if (mode >= ScaleMode::Major && mode <= ScaleMode::WholeTone)
+    if (isKeyScale(mode))
         macroParameters->projectKeyMode = mode;
     macroParameters->projectKeyInitialized = true;
     modified = true;

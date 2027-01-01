@@ -113,7 +113,14 @@ enum class ScaleMode : int
     Phrygian,
     PhrygianDominant,
     WholeTone
+    // A scale of the user's own is its notes: customScale()
 };
+
+/** A scale of the user's own: bit i is the note i semitones over the root (which always belongs to it). */
+inline constexpr ScaleMode customScale(unsigned notes) { return static_cast<ScaleMode>(0x1000 | (notes & 0xFFFu) | 1u); }
+inline constexpr bool isCustomScale(ScaleMode mode) { return (static_cast<int>(mode) & ~0xFFF) == 0x1000 && (static_cast<int>(mode) & 1) != 0; }
+/** A scale that can be a key: one of the named ones or the user's own. */
+inline constexpr bool isKeyScale(ScaleMode mode) { return (mode >= ScaleMode::Major && mode <= ScaleMode::WholeTone) || isCustomScale(mode); }
 
 /** How the notes of the scale are tuned against one another (the pitch macros and snapping by double-click). */
 enum class ScaleTuning : int

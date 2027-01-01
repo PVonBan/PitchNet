@@ -15,6 +15,9 @@
 #include "../Source/Utils/PitchCurveProcessor.h"
 #include "../Source/Utils/UI/TimecodeFont.h"
 #include "../Source/UI/ChordLink.h"
+#include "../Source/UI/CustomScalePanel.h"
+#include "../Source/UI/ScaleSelectionControl.h"
+#include "../Source/Utils/ScaleUtils.h"
 #include "TestAssert.h"
 
 extern "C"
@@ -710,6 +713,45 @@ void vocalValues()
     CHECK(!narrow.toolbar->getPolyphonicSelectionBar().isVisible()); // no room: the tools and macros come first
 }
 
+/** A scale of the user's own: its notes picked, used by the macros and the grid, named where it has a name, and saved. */
+void customScales()
+{
+    CHECK(ScaleUtils::scaleWithNotes(0b101010110101) == ScaleMode::Major);
+    const auto hirajoshi = ScaleUtils::scaleWithNotes(0b000110001101); // 0 2 3 7 8
+    CHECK(isCustomScale(hirajoshi) && ScaleUtils::getIntervalMaskForMode(hirajoshi) == 0b000110001101);
+    CHECK(!isCustomScale(ScaleMode::None) && !isCustomScale(ScaleMode::Chromatic) && !isCustomScale(ScaleMode::WholeTone));
+    CHECK(std::abs(ScaleUtils::snapMidiToScale(65.1f, hirajoshi, 0, 440) - 63.0f) < 0.01f || std::abs(ScaleUtils::snapMidiToScale(65.1f, hirajoshi, 0, 440) - 67.0f) < 0.01f);
+
+    auto made = vocalProject(); // all D
+    made->getNotes()[1].setMidiNote(65.0f);
+    made->getNotes()[3].setMidiNote(69.0f);
+    Editor editor(std::move(made));
+    auto& project = *editor.main.getProject();
+    project.setScaleRootNote(2);
+    CHECK(CustomScalePanel::notesUsed(project, 2) == ((1u << 0) | (1u << 3) | (1u << 7)));
+    auto* control = findChild<ScaleSelectionControl>(*editor.toolbar);
+    CHECK(control != nullptr);
+    control->setProject(&project);
+    control->setScaleRoot(2);
+    auto panel = control->makeCustomScalePanel();
+    juce::TextButton* used = nullptr;
+    for (auto* child : panel->getChildren())
+        if (auto* button = dynamic_cast<juce::TextButton*>(child); button && button->getButtonText() == TR("scale.custom_from_notes"))
+            used = button;
+    used->onClick();
+    CHECK(project.getPreferredScaleMode() == customScale((1u << 0) | (1u << 3) | (1u << 7)));
+    dynamic_cast<juce::TextButton*>(panel->getChildComponent(4))->onClick(); // F# too
+    CHECK(panel->getNotes() == 0b10011001u && control->getButtonText().contains(TR("scale.custom")));
+    editor.main.addAndMakeVisible(*panel);
+    panel->setTopLeftPosition(700, 80);
+    editor.settle("34 a scale of one's own");
+    editor.main.removeChildComponent(panel.get());
+    project.setScaleMode(project.getPreferredScaleMode());
+    Project again;
+    CHECK(ProjectSerializer::fromJson(again, ProjectSerializer::toJson(project)));
+    CHECK(again.getScaleMode() == customScale(0b10011001u) && again.getPreferredScaleMode() == customScale(0b10011001u) && again.getScaleRootNote() == 2);
+}
+
 void vocalShape()
 {
     auto made = vocalProject();
@@ -775,6 +817,7 @@ int main()
     vocalLeveling();
     vocalShape();
     vocalValues();
+    customScales();
     sharedChordTrack();
     drums();
     narrowWindow();

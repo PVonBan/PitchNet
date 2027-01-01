@@ -3,6 +3,9 @@
 #include "Components/PitchPopupMenu.h"
 #include "../Utils/Localization.h"
 #include "../Utils/CorrectionMacros.h"
+#include "../Utils/ScaleUtils.h"
+#include "CustomScalePanel.h"
+#include "Components/DarkLookAndFeel.h"
 #include <array>
 
 namespace
@@ -34,6 +37,7 @@ constexpr std::array<ScaleModeOption, 14> kModeOptions {{
     { ScaleMode::WholeTone, "scale.whole_tone" }
 }};
 
+constexpr int kCustomScaleId = 7250;
 constexpr int kDetectTuningId = 7300;
 constexpr int kScaleTuningBaseId = 7400;
 constexpr int kTuningBaseId = 8000; // plus the Hz
@@ -53,7 +57,7 @@ juce::String modeLabel(ScaleMode mode)
     for (const auto& option : kModeOptions)
         if (option.mode == mode)
             return TR(option.labelKey);
-    return TR("scale.major");
+    return TR(isCustomScale(mode) ? "scale.custom" : "scale.major");
 }
 
 }
@@ -125,6 +129,9 @@ void ScaleSelectionControl::showPopup()
             nullptr, label);
     }
 
+    modeMenu.addSeparator();
+    modeMenu.addItem(kCustomScaleId, TR("scale.custom_edit"), true, isCustomScale(selectedMode));
+
     if (!projectKeyScope) {
         menu.addItem(7200, TR("scale.use_project_key"), true, project->getUseProjectKey());
         menu.addSeparator();
@@ -182,6 +189,11 @@ void ScaleSelectionControl::showPopup()
                 AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis);
                 return;
             }
+            if (result == kCustomScaleId)
+            {
+                safeThis->showCustomScale();
+                return;
+            }
             if (result == kDetectTuningId)
             {
                 if (auto* take = safeThis->project; take != nullptr)
@@ -222,6 +234,30 @@ void ScaleSelectionControl::showPopup()
                 AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis);
             }
         });
+}
+
+std::unique_ptr<CustomScalePanel> ScaleSelectionControl::makeCustomScalePanel()
+{
+    if (project == nullptr)
+        return nullptr;
+    const int root = projectKeyScope ? project->getProjectKeyRoot() : project->getScaleRootNote();
+    auto mode = projectKeyScope ? project->getProjectKeyMode() : project->getPreferredScaleMode();
+    if (!isKeyScale(mode))
+        mode = ScaleMode::Major;
+    auto panel = std::make_unique<CustomScalePanel>(root, ScaleUtils::getIntervalMaskForMode(mode), CustomScalePanel::notesUsed(*project, root));
+    panel->onChange = [safeThis = juce::Component::SafePointer<ScaleSelectionControl>(this)](unsigned notes) {
+        if (safeThis != nullptr)
+            safeThis->setScaleMode(ScaleUtils::scaleWithNotes(notes));
+    };
+    return panel;
+}
+
+void ScaleSelectionControl::showCustomScale()
+{
+    auto* top = getTopLevelComponent();
+    if (auto panel = makeCustomScalePanel(); panel != nullptr && top != nullptr)
+        juce::CallOutBox::launchAsynchronously(std::move(panel), top->getLocalArea(this, getLocalBounds()), top)
+            .setLookAndFeel(&DarkLookAndFeel::getInstance());
 }
 
 void ScaleSelectionControl::setMasterTuning(int hz)

@@ -76,7 +76,17 @@ inline constexpr std::uint16_t getIntervalMaskForMode(ScaleMode mode)
     case ScaleMode::Chromatic:
         return 0x0FFFu;
     }
-    return 0;
+    return isCustomScale(mode) ? static_cast<std::uint16_t>(static_cast<int>(mode) & 0xFFF) : std::uint16_t{0};
+}
+
+/** The scale with these notes (bits over the root): the named one where there is one. */
+inline ScaleMode scaleWithNotes(unsigned notes)
+{
+    const auto wanted = static_cast<std::uint16_t>((notes & 0xFFFu) | 1u);
+    for (int i = static_cast<int>(ScaleMode::Major); i <= static_cast<int>(ScaleMode::WholeTone); ++i)
+        if (getIntervalMaskForMode(static_cast<ScaleMode>(i)) == wanted)
+            return static_cast<ScaleMode>(i);
+    return customScale(wanted);
 }
 
 inline bool isPitchClassInScale(ScaleMode mode, int pitchClass, int rootNote)
