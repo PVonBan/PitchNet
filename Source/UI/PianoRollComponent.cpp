@@ -2055,6 +2055,12 @@ std::set<int> PianoRollComponent::selectedKeys() const
     for (const auto &note : project->getNotes())
       if (!note.isRest() && note.isSelected())
         add(note.getAdjustedMidiNote());
+  if (regionPreviews)
+    for (const auto &region : *regionPreviews)
+      if (region.joined && region.project)
+        for (const auto &note : region.project->getNotes())
+          if (!note.isRest() && note.isSelected())
+            add(note.getAdjustedMidiNote());
   return keys;
 }
 
