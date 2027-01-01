@@ -71,6 +71,7 @@ def pack_real(data, lib):
 
 class Material(torch.utils.data.IterableDataset):
     SECONDS = 6.4
+    more_band = 0.                                                # of the scenes, turned from chords alone into a band
     ORGANS = 7                                                    # of about 24 chord parts
 
     def __init__(self, lib, seed, real=0.):
@@ -307,11 +308,11 @@ class Material(torch.utils.data.IterableDataset):
         kinds = list(CHORDS)
         r = rng.random()
         sung = []
-        if r < .50:
+        if r < .50 - self.more_band:
             parts.append((*chords(pick(poly), kinds), 0.))
             if rng.random() < .15:
                 parts.append((*chords(pick(poly), kinds), float(U(-10, 0))))
-        elif r < .62:
+        elif r < .62 - self.more_band:
             parts.append((*melody(pick(solo + ['bass'] * 3), 28, 92), 0.))
         elif r < .82:                                        # a band
             parts.append((*chords(pick(poly), ['triad', 'seventh', 'extended', 'octaves']), 0.))
@@ -626,6 +627,7 @@ def main():
     ap.add_argument('--export')
     ap.add_argument('--init', help='go on from this exported model')
     ap.add_argument('--real', help="GuitarSet's folder")
+    ap.add_argument('--more-band', type=float, default=0.)
     ap.add_argument('--real-share', type=float, default=.4)
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
@@ -643,6 +645,7 @@ def main():
             z = Exported(net)(x)
         print('exported', os.path.getsize(a.export) // 1024, 'kB, differs by', float(np.abs(y[0] - z[0].numpy()).max()))
         return
+    Material.more_band = a.more_band
     pack(a.lib)
     share = a.real_share if a.real else 0.
     if a.real: pack_real(a.real, a.lib)
