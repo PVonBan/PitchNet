@@ -2193,7 +2193,10 @@ void PitchNetDocumentController::willUpdatePlaybackRegionProperties(
        to->startInModificationTime != region->getStartInAudioModificationTime() ||
        to->durationInModificationTime !=
            region->getDurationInAudioModificationTime()))
+  {
+    fprintf(stderr, "ACT moved %.9f %.9f %.9f %.9f <- %.9f %.9f %.9f %.9f\n", to->startInPlaybackTime, to->durationInPlaybackTime, to->startInModificationTime, to->durationInModificationTime, region->getStartInPlaybackTime(), region->getDurationInPlaybackTime(), region->getStartInAudioModificationTime(), region->getDurationInAudioModificationTime());
     movedRegions.insert(region);
+  }
 }
 
 void PitchNetDocumentController::didUpdatePlaybackRegionProperties(
