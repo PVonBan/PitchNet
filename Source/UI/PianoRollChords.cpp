@@ -30,7 +30,9 @@ std::string PianoRollComponent::chordSource() const
 
 std::vector<polyphonic::ChordSpan> PianoRollComponent::chordsToShare()
 {
-  auto spans = chordLane->getDetectedChords(getChordGrid());
+  const auto take = project->getPolyphonicTake();
+  auto spans = chordlink::withoutGuesses(chordLane->getDetectedChords(getChordGrid()),
+                                         polyphonic::chordNotes(*take->analysis, nullptr, &project->getPolyphonicEdits()));
   const auto [from, to] = chordSourceRange();
   std::vector<polyphonic::ChordSpan> out;
   for (auto &span : spans)

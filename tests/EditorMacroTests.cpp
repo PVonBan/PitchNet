@@ -632,6 +632,13 @@ void sharedChordTrack()
     CHECK(names(chordlink::withoutOrnaments({chord(0, 2, "D"), chord(2, 6, "Dsus4"), chord(6, 8, "G")})) == "D Dsus4 G ");       // longer than its D: meant
     CHECK(names(chordlink::withoutOrnaments({chord(0, 2, "G"), chord(2, 3, "Dsus2"), chord(3, 5, "Em")})) == "G Dsus2 Em ");
 
+    {
+        const auto note = [](int midi) { polyphonic::ChordNote n; n.endSeconds = 2.0; n.midi = static_cast<float>(midi); return n; };
+        CHECK(names(chordlink::withoutGuesses({chord(0, 2, "C/G")}, {note(43), note(76)})).empty());       // only G and E
+        CHECK(names(chordlink::withoutGuesses({chord(0, 2, "Em/G")}, {note(43), note(76)})) == "Em/G ");
+        CHECK(names(chordlink::withoutGuesses({chord(0, 2, "C7")}, {note(52), note(58), note(67)})) == "C7 "); // three, no root: a voicing
+    }
+
     Editor editor(polyphonicProject());
     auto& project = *editor.main.getProject();
     editor.settle("30 chords");

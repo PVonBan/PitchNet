@@ -154,6 +154,22 @@ std::vector<polyphonic::ChordSpan> withoutOrnaments(std::vector<polyphonic::Chor
     return out;
 }
 
+std::vector<polyphonic::ChordSpan> withoutGuesses(std::vector<polyphonic::ChordSpan> list, const std::vector<polyphonic::ChordNote>& notes)
+{
+    const auto guessed = [&notes](const polyphonic::ChordSpan& span) {
+        unsigned played = 0;
+        for (const auto& n : notes)
+            if (std::min(n.endSeconds, span.endSeconds) - std::max(n.startSeconds, span.startSeconds) > 0.05)
+                played |= 1u << (((static_cast<int>(std::lround(n.midi)) % 12) + 12) % 12);
+        int different = 0;
+        for (int pc = 0; pc < 12; ++pc)
+            different += static_cast<int>((played >> pc) & 1u);
+        return !span.chord.isNone() && different < 3 && ((played >> span.chord.root) & 1u) == 0;
+    };
+    list.erase(std::remove_if(list.begin(), list.end(), guessed), list.end());
+    return list;
+}
+
 void keepExports()
 {
     static void* volatile kept[2];

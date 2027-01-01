@@ -42,6 +42,9 @@ public:
  *  is D), and equal neighbours are one. */
 std::vector<polyphonic::ChordSpan> withoutOrnaments(std::vector<polyphonic::ChordSpan> chords);
 
+/** Without the guesses: a chord named from one or two different notes with its root not among them (a riff on E and G is no C). */
+std::vector<polyphonic::ChordSpan> withoutGuesses(std::vector<polyphonic::ChordSpan> chords, const std::vector<polyphonic::ChordNote>& notes);
+
 /** Keeps the linker from leaving the two functions out of the plug-in. */
 void keepExports();
 } // namespace chordlink
