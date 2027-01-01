@@ -252,7 +252,7 @@ def chords(notes, g, model, w):
 START = dict(size1=.5, size2=.5, rare1=1.0, rare2=1.0, plain1=.3, plain2=.3, bass1=1.0, bass2=1.0, cost=6.0, half=0.0, off=0.0)
 MOST_OFF = 6.0
 NAMED = [('common', COMMON, False, 0.0), ('melody', COMMON, True, 0.0), ('rare', RARE, False, 0.0), ('wrong', COMMON, False, .1)]
-FLOOR = {('random', 'root'): 0.878, ('random', 'triad'): 0.856, ('random', 'full'): 0.741, ('random', 'change'): 0.931, ('common', 'root'): 0.99, ('common', 'triad'): 0.99, ('common', 'full'): 0.983, ('common', 'change'): 0.992, ('melody', 'root'): 0.864, ('melody', 'triad'): 0.874, ('melody', 'full'): 0.783, ('melody', 'change'): 0.916, ('rare', 'root'): 0.848, ('rare', 'triad'): 0.869, ('rare', 'full'): 0.821, ('rare', 'change'): 0.995, ('wrong', 'root'): 0.81, ('wrong', 'triad'): 0.8, ('wrong', 'full'): 0.705, ('wrong', 'change'): 0.98}          # what the reader before this one gets on these: not to fall below
+FLOOR = {('random', 'root'): 0.878, ('random', 'triad'): 0.856, ('random', 'full'): 0.741, ('random', 'exact'): 0.712, ('random', 'change'): 0.931, ('common', 'root'): 0.99, ('common', 'triad'): 0.99, ('common', 'full'): 0.983, ('common', 'exact'): 0.833, ('common', 'change'): 0.992, ('melody', 'root'): 0.864, ('melody', 'triad'): 0.874, ('melody', 'full'): 0.783, ('melody', 'exact'): 0.614, ('melody', 'change'): 0.916, ('rare', 'root'): 0.848, ('rare', 'triad'): 0.869, ('rare', 'full'): 0.821, ('rare', 'exact'): 0.72, ('rare', 'change'): 0.995, ('wrong', 'root'): 0.81, ('wrong', 'triad'): 0.8, ('wrong', 'full'): 0.705, ('wrong', 'exact'): 0.557, ('wrong', 'change'): 0.98}          # what the reader before this one gets on these: not to fall below
 SEARCH = ['heard tune', 'true tune', 'random'] + [n[0] for n in NAMED]
 POOL = {}
 
@@ -320,7 +320,7 @@ if __name__ == '__main__':
     with Pool(20) as pool:
         res = measure(pool, SEARCH, w)
         show('start', res)
-        goal = lambda r: sum(c * (r[k]['root'] + r[k]['triad'] + 2 * r[k]['full'] + .5 * r[k]['bass'] + .5 * r[k]['change'])
+        goal = lambda r: sum(c * (r[k]['root'] + r[k]['triad'] + r[k]['full'] + r[k]['exact'] + .5 * r[k]['bass'] + .5 * r[k]['change'])
                              for k, c in (('heard tune', 1), ('true tune', .5), ('random', .5))) \
             - sum(8 * max(0, floor - r[s][k]) for (s, k), floor in FLOOR.items())
         if a.search:

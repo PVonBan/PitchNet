@@ -14,6 +14,7 @@ Chords are scored on the accompaniment takes ("comp"), against the chords PERFOR
   root   the root. Two names for the same notes (C6 = Am7, Csus2 = Gsus4, dim7) are both right, here and below.
   triad  root and major / minor, where the chord has a third
   full   every tone of the chord and no other; a fifth may be missing or added in either
+  exact  full, and under the annotated root (C6 over a C is not Am7)
   bass   the lowest note's name
   change chord changes found within 0.25 s (F1), P and R
 Notes: mir_eval, onset within 50 ms, pitch within 50 cents, ends not judged."""
@@ -162,6 +163,7 @@ def score_chords(ref, est):
         got['time'] += d
         got['root'] += d * root
         got['full'] += d * full
+        got['exact'] += d * (full and r is not None and e is not None and r[0] == e[0])
         got['bass'] += d * bass
         if triad is not None:
             got['tritime'] += d
@@ -179,7 +181,7 @@ def score_chords(ref, est):
 
 def line(got):
     p, r = got['hit'] / max(1, got['found']), got['hit'] / max(1, got['changes'])
-    return dict(root=got['root'] / got['time'], triad=got['triad'] / got['tritime'], full=got['full'] / got['time'], bass=got['bass'] / got['time'],
+    return dict(root=got['root'] / got['time'], triad=got['triad'] / got['tritime'], full=got['full'] / got['time'], exact=got['exact'] / got['time'], bass=got['bass'] / got['time'],
                 change=2 * p * r / max(1e-9, p + r), P=p, R=r)
 
 
@@ -268,7 +270,7 @@ def score(a):
                 print(f'   {r:18s} read as {e:34s} {t:6.1f}')
     old = json.load(open(Path(a.work, a.compare + '.json'))) if a.compare else {}
     for k in result:
-        print(f'{k:34s}', '  '.join(f'{m} {100 * v:5.1f}' + (f' ({100 * (v - old[k][m]):+.1f})' if k in old else '') for m, v in result[k].items()))
+        print(f'{k:34s}', '  '.join(f'{m} {100 * v:5.1f}' + (f' ({100 * (v - old[k][m]):+.1f})' if m in old.get(k, {}) else '') for m, v in result[k].items()))
     json.dump(result, open(Path(a.work, a.tag + '.json'), 'w'), indent=1)
 
 
