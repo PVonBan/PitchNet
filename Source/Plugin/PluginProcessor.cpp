@@ -1,3 +1,4 @@
+#include <execinfo.h>
 #include "PluginProcessor.h"
 #include "../Utils/CorrectionMacros.h"
 #include "../Utils/AudioResampler.h"
@@ -3212,6 +3213,7 @@ void PitchNetAudioProcessor::setActiveAraRegion(
     return;
 
   const auto selector = pitchnetRegionSelector(*region);
+  if (key != activeRegionKey) { fprintf(stderr, "ACT %s -> %s\n", activeRegionKey.substring(0,8).toRawUTF8(), key.substring(0,8).toRawUTF8()); void* f[12]; int n = backtrace(f, 12); backtrace_symbols_fd(f, n, 2); }
 
   if (key != activeRegionKey && trackAnalysisRunning) {
     // A host selection can change even while our modal overlay is visible.
@@ -4005,6 +4007,7 @@ void PitchNetAudioProcessor::forgetAraPlaybackRegion(
       pitchnetRegionSelector(*region) != activeRegionSelector)
     return;
 
+  { fprintf(stderr, "ACT forget\n"); void* f[14]; int n = backtrace(f, 14); backtrace_symbols_fd(f, n, 2); }
   releaseAraModificationCanvas(
       region->getAudioModification<PitchNetAudioModification>());
 }
