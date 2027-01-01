@@ -70,11 +70,13 @@ struct ChordSpan
     double endSeconds = 0.0;
     Chord chord;
     std::string name; // "C", "F#m7", "Bb/D"; empty for no chord
+    bool unsure = false;   // read from the notes, but another root or another third explains them nearly as well
+    double margin = 0.0;   // by how much the other one explains them worse
 
     bool operator==(const ChordSpan& o) const
     {
         return startSeconds == o.startSeconds && endSeconds == o.endSeconds && chord == o.chord
-            && name == o.name;
+            && name == o.name && unsure == o.unsure;
     }
     bool operator!=(const ChordSpan& o) const { return !(*this == o); }
 };

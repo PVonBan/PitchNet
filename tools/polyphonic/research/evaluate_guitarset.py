@@ -185,6 +185,28 @@ def line(got):
                 change=2 * p * r / max(1e-9, p + r), P=p, R=r)
 
 
+MARGIN = {}          # (take, start): how clearly a chord was read
+
+
+def doubts(comp, info, found):
+    """At each limit for the margin: how much of the time is marked as doubtful, and how often the rest and the marked have root and third right."""
+    rows = []
+    for i, (n, est) in enumerate(zip(comp, found)):
+        if split_of(n) != 'tune':
+            continue
+        ref = [(s, e, parse(v)) for s, e, v in info[n][1][1]]
+        for x in est:
+            for r in ref:
+                d = min(x[1], r[1]) - max(x[0], r[0])
+                if d > 0 and r[2] is not None:
+                    root, triad, _, _ = same(r[2], x[2])
+                    rows.append((MARGIN[(i, x[0])], d, root and triad is not False))
+    m, d, ok = (np.array(v, float) for v in zip(*rows))
+    for limit in (.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6):
+        u = m < limit
+        print(f'   margin under {limit}: {100 * d[u].sum() / d.sum():4.0f} % of the time marked; right: marked {100 * (d * ok)[u].sum() / max(1e-9, d[u].sum()):4.0f} %, the rest {100 * (d * ok)[~u].sum() / d[~u].sum():4.0f} %')
+
+
 def track(a, jobs):
     """Run chord_track on (notes, beat, origin) jobs; the chords of each."""
     tmp = Path(a.work, 'track-' + str(os.getpid()))
@@ -202,8 +224,9 @@ def track(a, jobs):
     for i in range(len(jobs)):
         spans = []
         for row in (tmp / str(i)).read_text().splitlines():
-            s, e, root, bass, tones = row.split()[:5]
+            s, e, root, bass, tones, margin = row.split()[:6]
             spans.append((float(s), float(e), (int(root), int(bass), frozenset(k for k in range(12) if int(tones) >> k & 1))))
+            MARGIN[(len(out), float(s))] = float(margin)
         out.append(spans)
     subprocess.run(['rm', '-rf', str(tmp)])
     return out
@@ -247,7 +270,11 @@ def score(a):
     for mode, folder, how in modes:
         jobs = [(folder / (n + '.txt'), *([grid(info[n][2]), (0, 0), (-1, 0)][how])) for n in comp]
         sums, wrong = collections.defaultdict(collections.Counter), collections.Counter()
-        for n, est in zip(comp, track(a, jobs)):
+        found = track(a, jobs)
+        if a.show and how == 0:
+            print('-- doubts,', mode)
+            doubts(comp, info, found)
+        for n, est in zip(comp, found):
             ref = [(s, e, parse(v)) for s, e, v in info[n][1][1]]
             got = score_chords(ref, est)
             style = re.match(r'\d\d_([A-Za-z]+)', n)[1]

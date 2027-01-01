@@ -34,6 +34,7 @@ constexpr double kSilentShare = 0.02;    // a slice this far below the take's ty
 constexpr double kNoneSingle = 0.83;     // no chord, for a slice with one pitch class, in chord changes: a passing melody
                                          // note continues a chord, a lone line has none
 
+constexpr double kUnsure = 1.0;           // a chord whose best rival is this close is marked as doubtful
 constexpr double kFreeCost = 1.6;         // a change without a beat grid, against one on it
 
 std::uint16_t mask(std::initializer_list<int> intervals)
@@ -366,8 +367,8 @@ void scoreChords(const Stretch& stretch, bool whole, double* out)
         }
 }
 
-/** The chord a whole stretch plays. */
-Chord nameStretch(const Stretch& stretch)
+/** The chord a whole stretch plays; `margin`: how much worse the best chord on another root, or with another third, explains it. */
+Chord nameStretch(const Stretch& stretch, double* margin = nullptr)
 {
     Chord chord;
     if (stretch.bass < 0)
@@ -379,6 +380,23 @@ Chord nameStretch(const Stretch& stretch)
     chord.intervals = templates()[best / 12].quality->intervals;
     // another chord tone in the bass is an inversion; a bass outside the chord is left out of its name
     chord.bass = has(chord.intervals, stretch.bass - chord.root) ? stretch.bass : chord.root;
+    if (margin != nullptr)
+    {
+        // (the same notes under another root are another name, not a doubt)
+        const auto third = [](std::uint16_t tones) { return has(tones, 4) ? 4 : has(tones, 3) ? 3 : 0; };
+        const auto notes = [](std::uint16_t tones, int root)
+        { return static_cast<unsigned>(((tones << root) | (tones >> (12 - root))) & 0xFFF); };
+        double other = -std::numeric_limits<double>::max();
+        for (size_t i = 0; i < score.size(); ++i)
+        {
+            const auto tones = templates()[i / 12].quality->intervals;
+            const auto root = static_cast<int>(i % 12);
+            if ((root != chord.root || third(tones) != third(chord.intervals))
+                && notes(tones, root) != notes(chord.intervals, chord.root))
+                other = std::max(other, score[i]);
+        }
+        *margin = score[best] - other;
+    }
     return chord;
 }
 
@@ -524,7 +542,7 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const C
     }
 
     // ---- then each stretch read whole ----
-    struct Run { size_t from, to; Chord chord; };
+    struct Run { size_t from, to; Chord chord; double margin = 0.0; };
     std::vector<Run> runs;
     for (size_t t = 0; t < T;)
     {
@@ -533,13 +551,14 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const C
             ++u;
         if (path[t] != none)
         {
-            Run run{t, u, nameStretch(readStretch(slices, t, u))};
+            Run run{t, u, {}};
+            run.chord = nameStretch(readStretch(slices, t, u), &run.margin);
             if (!runs.empty() && runs.back().to == t && runs.back().chord.root == run.chord.root
                 && runs.back().chord.intervals == run.chord.intervals)
             {
                 // the same chord twice is one chord
                 run.from = runs.back().from;
-                run.chord = nameStretch(readStretch(slices, run.from, u));
+                run.chord = nameStretch(readStretch(slices, run.from, u), &run.margin);
                 runs.pop_back();
             }
             if (!run.chord.isNone())
@@ -565,6 +584,8 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const C
         span.startSeconds = std::max(span.startSeconds, first);
         span.endSeconds = std::min(span.endSeconds, last);
         span.name = chordName(span.chord, flats);
+        span.margin = run.margin;
+        span.unsure = run.margin < kUnsure;
         spans.push_back(std::move(span));
     }
 
@@ -608,7 +629,8 @@ std::vector<ChordSpan> chordsOver(const std::vector<ChordNote>& notes, const std
         const auto stretch = readStretch(slices, s, s + 1);
         if (totalOf(slices[s]) > kSilentShare * typical && stretch.present >= 2)
         {
-            span.chord = nameStretch(stretch);
+            span.chord = nameStretch(stretch, &span.margin);
+            span.unsure = span.margin < kUnsure;
             span.name = chordName(span.chord, flats);
         }
         out.push_back(std::move(span));
