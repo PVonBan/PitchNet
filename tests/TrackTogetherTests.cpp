@@ -94,7 +94,7 @@ int main()
         for (auto& n : p->getNotes()) { n.setSrcStartFrame(n.getStartFrame()); n.setSrcEndFrame(n.getEndFrame()); }
     PianoRollComponent roll;
     PitchUndoManager history;
-    roll.setSize(1000, 500);
+    roll.setSize(1000, 800);
     roll.setProject(&lead);
     roll.setUndoManager(&history);
     roll.setTrackViewMode(true);
@@ -249,7 +249,7 @@ int main()
     {
         alive = true;
         roll.refreshJoinedNotes();
-        juce::Image both(juce::Image::RGB, 1200, 500, true);
+        juce::Image both(juce::Image::RGB, 1200, 800, true);
         juce::Graphics g(both);
         g.drawImageAt(panel.createComponentSnapshot(panel.getLocalBounds()), 0, 0);
         g.drawImageAt(roll.createComponentSnapshot(roll.getLocalBounds()), 200, 0);
