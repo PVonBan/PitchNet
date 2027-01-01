@@ -36,7 +36,6 @@ static void fill(Project& p, const std::vector<Played>& played, double seconds)
     for (int i = 0; i < audio.waveform.getNumSamples(); ++i)
         audio.waveform.setSample(0, i, 0.3f * std::sin(0.05f * static_cast<float>(i)));
     audio.originalWaveform.makeCopyOf(audio.waveform);
-    p.setAnalysisMode(AnalysisMode::Polyphonic);
     p.setPolyphonicTake(makeRestoringTake(saved, audio.waveform.getNumSamples()));
 }
 
