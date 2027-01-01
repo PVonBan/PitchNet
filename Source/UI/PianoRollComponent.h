@@ -385,9 +385,6 @@ private:
   std::unique_ptr<juce::TextEditor> chordEditor;
   double chordEditStart = 0.0, chordEditEnd = 0.0;
   juce::String chordEditInitial;
-  /** Retunes the take's notes from `startSeconds` to `endSeconds` to the
-   *  chord `to` (polyphonic::retuneToChord over each detected chord there):
-   *  the original chords' tones move, other notes stay. One undo step. */
   void showChordMessage(double startSeconds, double endSeconds, const juce::String &text);
   // Split / merge in the chord track (a chord's name edits it, see
   // showChordEditor). Not with a host chord track: its segmentation is the
