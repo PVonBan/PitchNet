@@ -21,7 +21,7 @@ STRUCK = np.array([0, .03, .08, .16, .3, .5, .75])      # bins of a pitch class'
 HELD = np.array([0, .05, .2])                           # ... of what rings on
 NS, NH = len(STRUCK) + 1, len(HELD) + 1
 LONGEST = 16
-SHAPE = dict(power=.8, tau=0.0, top=1, heldpower=.8)     # how a note weighs; tau: a struck note counts as an event, in full after about 2 tau (0: by its length)
+SHAPE = dict(power=.5, tau=0.0, top=2, heldpower=.8)     # how a note weighs; tau: a struck note counts as an event, in full after about 2 tau (0: by its length)
 
 
 def roles(tones):
@@ -79,7 +79,7 @@ def segment(out, a, longest):
         for own, pc, midi, w, v in out[s]:
             if own >= a:
                 struck[pc] += w
-                low[round(midi)] += w
+                low[round(midi)] += v
             else:
                 held[pc] += v
                 low[round(midi)] += .3 * v
