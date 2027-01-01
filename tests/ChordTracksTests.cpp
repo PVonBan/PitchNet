@@ -133,6 +133,8 @@ int main()
 
     // a note of the other take, picked and dragged where it lies: alone
     const float two_ = 2.0f * h;
+    drag(at(0.2, 83), {}); // (a click beside the notes lets go of all)
+    CHECK(!roll.anyPolyphonicSelection());
     drag(at(later + 0.5, 79), {0, -two_});
     CHECK(up(two, 2) == 2.0f && clean(one) && up(two, 0) == 0.0f);
     history.undo();
