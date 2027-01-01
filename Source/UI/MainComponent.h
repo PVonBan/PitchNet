@@ -322,8 +322,9 @@ public:
   void updateHostMusicalTimeline(bool available, double bpm, int numerator,
                                  int denominator, bool hasSignature) override;
   void updateHostChords(const std::vector<polyphonic::ChordSpan> &chords) override;
-  void updateHostLoopRange(double startSeconds, double endSeconds,
-                           bool enabled, bool hasRange) override;
+  void updateHostTempoMap(std::vector<std::pair<double, double>> quartersAndSeconds) override;
+  void updateHostLoopRange(double startQuarter, double endQuarter,
+                           double bpm, bool enabled, bool hasRange) override;
   void notifyHostStopped() override; // Called when host stops playback
   void triggerResynthesis() override;
   bool focusInitialAccessibilityTarget() override; // Triggered by DAW parameter automation
@@ -683,6 +684,8 @@ private:
   std::optional<double> hostPosition;    // the host's playhead, host timeline seconds
   juce::Range<double> focusedRange;      // what was last focused, project seconds
   bool hostCursorMoved = false;          // while stopped: the view follows it
+  std::vector<std::pair<double, double>> hostTempoMap;
+  double hostLoopQuarters[2] = {0.0, 0.0}, hostLoopBpm = 0.0;
   double cachedHostLoopStartSeconds = 0.0;
   double cachedHostLoopEndSeconds = 0.0;
   bool cachedHostLoopEnabled = false;

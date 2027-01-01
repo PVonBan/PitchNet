@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "../Plugin/AraChordTrack.h"
 #include "Accessibility/AccessibleControlHelpers.h"
 #include "Accessibility/PianoRollAccessibilityController.h"
 #include "Accessibility/ScreenReaderAnnouncer.h"
@@ -3470,12 +3471,16 @@ void MainComponent::stop()
   // In plugin mode, playback is controlled by the host
   if (isPluginMode())
   {
+    // Stopped, the playhead is where the host leaves it; stop again goes to the
+    // start. (Always going to the start took the host's cursor along.)
+    const bool wasPlaying = isPlaying;
     if (onRequestHostStop)
       onRequestHostStop();
     isPlaying = false;
     toolbar.setPlaying(false);
     pianoRoll.setPlaybackActive(false);
-    seek(0.0);
+    if (!wasPlaying)
+      seek(0.0);
     return;
   }
 
@@ -5612,14 +5617,30 @@ void MainComponent::applyHostTimelineState(double bpm, int numerator,
   pianoRoll.setTimelineBeatSignature(numerator, denominator);
 }
 
-void MainComponent::updateHostLoopRange(double startSeconds, double endSeconds,
-                                        bool enabled, bool hasRange)
+void MainComponent::updateHostTempoMap(std::vector<std::pair<double, double>> quartersAndSeconds)
 {
+  hostTempoMap = std::move(quartersAndSeconds);
+  if (hasCachedHostLoopRange)
+    updateHostLoopRange(hostLoopQuarters[0], hostLoopQuarters[1], hostLoopBpm,
+                        cachedHostLoopEnabled, cachedHostLoopHasRange);
+}
+
+void MainComponent::updateHostLoopRange(double startQuarter, double endQuarter,
+                                        double bpm, bool enabled, bool hasRange)
+{
+  const auto seconds = [&](double quarter)
+  {
+    const double mapped = pitchnet::ara::mappedSeconds(hostTempoMap, quarter);
+    return std::isfinite(mapped) ? mapped : bpm > 0.0 ? quarter * 60.0 / bpm : 0.0;
+  };
+  hostLoopQuarters[0] = startQuarter;
+  hostLoopQuarters[1] = endQuarter;
+  hostLoopBpm = bpm;
   hasCachedHostLoopRange = true;
-  cachedHostLoopStartSeconds = startSeconds;
-  cachedHostLoopEndSeconds = endSeconds;
+  cachedHostLoopStartSeconds = seconds(startQuarter);
+  cachedHostLoopEndSeconds = seconds(endQuarter);
   cachedHostLoopEnabled = enabled;
-  cachedHostLoopHasRange = hasRange;
+  cachedHostLoopHasRange = hasRange && cachedHostLoopEndSeconds > cachedHostLoopStartSeconds;
 
   applyCachedHostLoopRange();
 }

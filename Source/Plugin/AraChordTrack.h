@@ -46,6 +46,14 @@ inline double quarterToSeconds(const std::vector<TempoMapEntry> &tempoEntries,
   return a.timeSeconds + (quarter - a.quarterPosition) * dt / dq;
 }
 
+// The same with a map of {quarters, seconds}, as the editor keeps it.
+inline double mappedSeconds(const std::vector<std::pair<double, double>> &map, double quarter) {
+  std::vector<TempoMapEntry> entries;
+  for (const auto &[quarters, seconds] : map)
+    entries.push_back({seconds, quarters});
+  return quarterToSeconds(entries, quarter);
+}
+
 // The host's sheet symbols use U+266D / U+266F for flat and sharp; the chord
 // track writes them as b and #, like the chords PitchNet detects.
 inline std::string asciiChordName(std::string name) {

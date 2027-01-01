@@ -99,6 +99,7 @@ void HostSyncService::updateFromPositionInfo(const juce::AudioPlayHead::Position
         // Convert to seconds if we have tempo
         if (newTempo.hasBpm && newTempo.bpm > 0.0)
         {
+            newLoop.bpm = newTempo.bpm;
             newLoop.loopStartSeconds = newLoop.loopStartPpq * 60.0 / newTempo.bpm;
             newLoop.loopEndSeconds = newLoop.loopEndPpq * 60.0 / newTempo.bpm;
         }

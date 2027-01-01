@@ -691,7 +691,6 @@ void PitchNetAudioProcessorEditor::setupARAMode() {
         if (auto *playbackController =
                 araDocController->getHostPlaybackController()) {
           playbackController->requestStopPlayback();
-          playbackController->requestSetPlaybackPosition(0.0);
           return;
         }
       }
@@ -779,6 +778,16 @@ void PitchNetAudioProcessorEditor::setupARAMode() {
 }
 
 void PitchNetAudioProcessorEditor::timerCallback() {
+  // The keys are the piano roll's once the window has them. Nobody takes them
+  // when they are offered while the editor is still opening or loading, and then
+  // Select All and the arrows did nothing until a click.
+  if (auto *peer = getPeer(); peer != nullptr && peer->isFocused()) {
+    auto *focused = juce::Component::getCurrentlyFocusedComponent();
+    auto *view = mainView ? mainView->getComponent() : nullptr;
+    if (view != nullptr && (focused == nullptr || focused == view || focused->isParentOf(view)))
+      mainView->focusInitialAccessibilityTarget();
+  }
+
   syncAAXARAPlayheadStateFromHost();
 
 #if JucePlugin_Enable_ARA
@@ -1805,7 +1814,8 @@ void PitchNetAudioProcessorEditor::setupHostTransportUiSync(
   audioProcessor.getTransportController().setLoopCallback(
       [safeMain](const HostSyncService::LoopInfo &loop) {
         if (auto *view = dynamic_cast<IMainView *>(safeMain.getComponent()))
-          view->updateHostLoopRange(loop.loopStartSeconds, loop.loopEndSeconds,
+          view->updateHostLoopRange(loop.loopStartPpq, loop.loopEndPpq,
+                                    loop.bpm,
                                     loop.isLoopEnabled, loop.hasLoopPoints);
       });
 
@@ -1842,22 +1852,22 @@ void PitchNetAudioProcessorEditor::syncHostLoopSnapshotFromPlayHead() {
   if (!posInfo.hasValue())
     return;
 
-  double startSeconds = 0.0;
-  double endSeconds = 0.0;
+  double startQuarter = 0.0, endQuarter = 0.0, tempo = 0.0;
   bool hasRange = false;
 
   if (auto loopPoints = posInfo->getLoopPoints()) {
     if (auto bpm = posInfo->getBpm()) {
       if (*bpm > 0.0) {
-        startSeconds = loopPoints->ppqStart * 60.0 / *bpm;
-        endSeconds = loopPoints->ppqEnd * 60.0 / *bpm;
-        hasRange = endSeconds > startSeconds;
+        startQuarter = loopPoints->ppqStart;
+        endQuarter = loopPoints->ppqEnd;
+        tempo = *bpm;
+        hasRange = endQuarter > startQuarter;
       }
     }
   }
 
   if (auto *view = mainView.get())
-    view->updateHostLoopRange(startSeconds, endSeconds,
+    view->updateHostLoopRange(startQuarter, endQuarter, tempo,
                               posInfo->getIsLooping(), hasRange);
 }
 
@@ -1910,11 +1920,11 @@ void PitchNetAudioProcessorEditor::requestMainViewKeyboardFocus() {
   if (!component || (!component->isShowing() && !component->isOnDesktop()))
     return;
 
-  if (auto *focused = juce::Component::getCurrentlyFocusedComponent()) {
-    if (focused == this || isParentOf(focused) || focused == component ||
-        component->isParentOf(focused))
+  // (the editor and the view themselves take no keys: what has to have them is
+  // the piano roll, or the control the user is in)
+  if (auto *focused = juce::Component::getCurrentlyFocusedComponent())
+    if (focused != component && component->isParentOf(focused))
       return;
-  }
 
   if (auto *peer = getPeer())
     peer->grabFocus();

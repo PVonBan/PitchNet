@@ -1250,9 +1250,10 @@ void PitchNetPlaybackRenderer::syncHostLoopState(
   if (auto loopPoints = posInfo.getLoopPoints()) {
     if (auto bpm = posInfo.getBpm()) {
       if (*bpm > 0.0) {
-        loopState.startSeconds = loopPoints->ppqStart * 60.0 / *bpm;
-        loopState.endSeconds = loopPoints->ppqEnd * 60.0 / *bpm;
-        loopState.hasRange = loopState.endSeconds > loopState.startSeconds;
+        loopState.startQuarter = loopPoints->ppqStart;
+        loopState.endQuarter = loopPoints->ppqEnd;
+        loopState.bpm = *bpm;
+        loopState.hasRange = loopState.endQuarter > loopState.startQuarter;
       }
     }
   }
@@ -1263,8 +1264,9 @@ void PitchNetPlaybackRenderer::syncHostLoopState(
   previousLoopState = loopState;
   hasPreviousLoopState = true;
   auto state = hostUiSyncState;
-  state->latestLoopStartSeconds.store(loopState.startSeconds);
-  state->latestLoopEndSeconds.store(loopState.endSeconds);
+  state->latestLoopStart.store(loopState.startQuarter);
+  state->latestLoopEnd.store(loopState.endQuarter);
+  state->latestLoopBpm.store(loopState.bpm);
   state->latestLoopEnabled.store(loopState.enabled);
   state->latestLoopHasRange.store(loopState.hasRange);
 
@@ -1275,8 +1277,8 @@ void PitchNetPlaybackRenderer::syncHostLoopState(
       state->loopPending.store(false);
       if (auto *view = dynamic_cast<IMainView *>(safeMain.getComponent())) {
         view->updateHostLoopRange(
-            state->latestLoopStartSeconds.load(),
-            state->latestLoopEndSeconds.load(),
+            state->latestLoopStart.load(),
+            state->latestLoopEnd.load(), state->latestLoopBpm.load(),
             state->latestLoopEnabled.load(),
             state->latestLoopHasRange.load());
       }
@@ -2324,6 +2326,7 @@ void PitchNetDocumentController::refreshHostMusicalTimeline() {
 
   std::optional<pitchnet::ara::MusicalTimeline> timeline;
   std::vector<polyphonic::ChordSpan> chords;
+  std::vector<std::pair<double, double>> tempoMap;
   auto *context = findCurrentMusicalContext();
   // A host tearing a document down destroys its musical context inside its
   // last edit block, so this can run after the context is gone from the
@@ -2348,6 +2351,8 @@ void PitchNetDocumentController::refreshHostMusicalTimeline() {
       for (ARA::ARAInt32 i = 0; i < tempoReader.getEventCount(); ++i)
         if (const auto *entry = tempoReader.getDataPtrForEvent(i))
           tempoEntries.push_back({entry->timePosition, entry->quarterPosition});
+      for (const auto &entry : tempoEntries)
+        tempoMap.push_back({entry.quarterPosition, entry.timeSeconds});
 
       std::vector<pitchnet::ara::BarSignatureEntry> barSignatures;
       const ARA::PlugIn::HostContentReader<ARA::kARAContentTypeBarSignatures>
@@ -2395,6 +2400,11 @@ void PitchNetDocumentController::refreshHostMusicalTimeline() {
     }
   }
 
+  if (tempoMap != hostTempoMap) {
+    hostTempoMap = std::move(tempoMap);
+    if (mainComponent != nullptr)
+      mainComponent->updateHostTempoMap(hostTempoMap);
+  }
   const bool chordsChanged = chords != hostChords;
   hostChords = std::move(chords);
 
@@ -2422,8 +2432,10 @@ void PitchNetDocumentController::refreshHostMusicalTimeline() {
 }
 
 void PitchNetDocumentController::pushHostChordsToEditor() {
-  if (mainComponent != nullptr)
+  if (mainComponent != nullptr) {
+    mainComponent->updateHostTempoMap(hostTempoMap);
     mainComponent->updateHostChords(hostChords);
+  }
 }
 
 void PitchNetDocumentController::pushHostMusicalTimelineToEditor() {

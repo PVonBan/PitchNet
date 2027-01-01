@@ -29,6 +29,11 @@ int main() {
   CHECK(near(quarterToSeconds(tempo, -2.0), -1.0));  // the first segment extends back
   CHECK(near(quarterToSeconds(tempo, 30.0), 22.0));  // ... and the last one on
   CHECK(std::isnan(quarterToSeconds({{0.0, 0.0}}, 1.0)));
+  // (the host's loop, in quarters, over a change of tempo)
+  std::vector<std::pair<double, double>> map;
+  for (const auto &entry : tempo) map.push_back({entry.quarterPosition, entry.timeSeconds});
+  CHECK(near(mappedSeconds(map, 20.0), 12.0));
+  CHECK(std::isnan(mappedSeconds({}, 1.0)));
   CHECK(std::isnan(quarterToSeconds({{0.0, 0.0}, {0.0, 4.0}}, 1.0)));
 
   // C | Am | F/A (spelled by the host) | gap | Bb7 with the host's own name

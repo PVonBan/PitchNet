@@ -82,6 +82,7 @@ public:
     {
         double loopStartPpq = 0.0;
         double loopEndPpq = 0.0;
+        double bpm = 0.0;
         double loopStartSeconds = 0.0;
         double loopEndSeconds = 0.0;
 

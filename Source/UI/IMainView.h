@@ -233,8 +233,12 @@ public:
   // (kARAContentTypeSheetChords), in host timeline seconds. Empty when the
   // host has none; the plug-in then shows no chord track.
   virtual void updateHostChords(const std::vector<polyphonic::ChordSpan> &chords) = 0;
-  virtual void updateHostLoopRange(double startSeconds, double endSeconds,
-                                   bool enabled, bool hasRange) = 0;
+  // The host's tempo map, as quarters and seconds; empty when it gives none.
+  virtual void updateHostTempoMap(std::vector<std::pair<double, double>> quartersAndSeconds) = 0;
+  // In quarters, as the host gives it: seconds come from its tempo map, or from
+  // the tempo of the moment where it has no map.
+  virtual void updateHostLoopRange(double startQuarter, double endQuarter,
+                                   double bpm, bool enabled, bool hasRange) = 0;
   virtual void notifyHostStopped() = 0;
 
   /**

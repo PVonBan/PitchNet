@@ -141,8 +141,9 @@ public:
 private:
   struct HostUiSyncState {
     std::atomic<bool> latestPlaying{false};
-    std::atomic<double> latestLoopStartSeconds{0.0};
-    std::atomic<double> latestLoopEndSeconds{0.0};
+    std::atomic<double> latestLoopStart{0.0}; // quarters
+    std::atomic<double> latestLoopEnd{0.0};
+    std::atomic<double> latestLoopBpm{0.0};
     std::atomic<bool> latestLoopEnabled{false};
     std::atomic<bool> latestLoopHasRange{false};
     std::atomic<bool> playStatePending{false};
@@ -153,15 +154,17 @@ private:
   };
 
   struct HostLoopState {
-    double startSeconds = 0.0;
-    double endSeconds = 0.0;
+    double startQuarter = 0.0;
+    double endQuarter = 0.0;
+    double bpm = 0.0;
     bool enabled = false;
     bool hasRange = false;
 
     bool operator==(const HostLoopState &other) const {
       constexpr double epsilon = 0.0001;
-      return std::abs(startSeconds - other.startSeconds) < epsilon &&
-             std::abs(endSeconds - other.endSeconds) < epsilon &&
+      return std::abs(startQuarter - other.startQuarter) < epsilon &&
+             std::abs(endQuarter - other.endQuarter) < epsilon &&
+             std::abs(bpm - other.bpm) < epsilon &&
              enabled == other.enabled && hasRange == other.hasRange;
     }
 
@@ -555,6 +558,7 @@ private:
   std::optional<pitchnet::ara::MusicalTimeline> hostMusicalTimeline;
   // The host's chord track in timeline seconds; empty when it has none.
   std::vector<polyphonic::ChordSpan> hostChords;
+  std::vector<std::pair<double, double>> hostTempoMap; // quarters, seconds
   juce::ARAMusicalContext *findCurrentMusicalContext() const;
   void pushHostMusicalTimelineToEditor();
   void pushHostChordsToEditor();
