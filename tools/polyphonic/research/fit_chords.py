@@ -116,7 +116,7 @@ def random_takes(rng, count):
                 notes.append((a, t + d * ring, midi, 10 ** (rng.uniform(-10, 0) / 20)))
                 if rng.random() < .3 and d > 1:
                     notes.append((a + d / 2, t + d, midi, 10 ** (rng.uniform(-10, 0) / 20)))
-            if rng.random() < .08:                                          # a wrong note
+            if rng.random() < .02:                                          # a wrong note
                 notes.append((t + rng.uniform(0, d / 2), t + d, int(rng.integers(48, 84)), 10 ** (rng.uniform(-14, -3) / 20)))
             if melody:
                 m = t
@@ -125,6 +125,37 @@ def random_takes(rng, count):
                     notes.append((m, m + e * .95, 72 + int(rng.choice([0, 2, 4, 5, 7, 9, 11])), rng.uniform(.3, .9)))
                     m += e
             ref.append((t, t + d, (root, (root + low) % 12, frozenset(q))))
+            t += d
+        yield notes, ref, (.5, 0.0)
+
+
+COMMON = [[0, 4, 7], [0, 3, 7], [0, 4, 7, 10], [0, 4, 7, 11], [0, 3, 7, 10], [0, 5, 7], [0, 3, 6, 10], [0, 3, 6, 9], [0, 4, 7, 9], [0, 4, 7, 14], [0, 4, 7, 10, 14], [0, 4, 7, 11, 14],
+          [0, 3, 7, 10, 14], [0, 7]]
+RARE = [[0, 4, 7, 10, 14, 21], [0, 4, 10, 21], [0, 4, 7, 10, 21], [0, 3, 7, 10, 14, 17], [0, 3, 7, 10, 17], [0, 4, 7, 10, 15], [0, 4, 7, 10, 13], [0, 4, 8, 10], [0, 4, 6, 10],
+        [0, 4, 7, 11, 14, 18], [0, 4, 7, 11, 18], [0, 4, 7, 11, 14, 21], [0, 4, 7, 11, 21], [0, 5, 7, 10, 14], [0, 4, 7, 10, 20], [0, 4, 7, 10, 18], [0, 3, 7, 9, 14],
+        [0, 3, 7, 10, 14, 21], [0, 4, 8, 11], [0, 3, 7, 17], [0, 4, 7, 17]]
+
+
+def named_takes(rng, count, kinds, melody=False, wrong=0.0):
+    """chord_names.cpp's progressions: every chord equally likely, changing on weak beats as often as on strong ones."""
+    for _ in range(count):
+        notes, ref, t = [], [], 0.0
+        for _ in range(8):
+            q, root, d = kinds[int(rng.integers(len(kinds)))], int(rng.integers(12)), max(1.0, .5 * rng.integers(1, 5))
+            no5 = len(q) >= 5 and rng.random() < .35
+            for i in q:
+                if i == 7 and no5 or rng.random() < wrong:
+                    continue
+                midi = 48 + (root + i) % 12 + (12 if rng.random() < .4 else 0)
+                notes.append((t + rng.uniform(0, .03), t + d * rng.uniform(.8, 1.1), midi + 12 * (i > 12 and midi < 56), 10 ** (rng.uniform(-8, 0) / 20)))
+            if rng.random() < wrong:
+                notes.append((t, t + d * .7, int(rng.integers(60, 84)), .4))
+            m = t
+            while melody and m < t + d:
+                e = .25 * rng.integers(1, 3)
+                notes.append((m, m + e * .95, 72 + int(rng.choice([0, 2, 4, 5, 7, 9, 11])), rng.uniform(.4, 1)))
+                m += e
+            ref.append((t, t + d, (root, root, frozenset(i % 12 for i in q))))
             t += d
         yield notes, ref, (.5, 0.0)
 
@@ -219,8 +250,10 @@ def chords(notes, g, model, w):
 
 
 START = dict(size1=.5, size2=.5, rare1=1.0, rare2=1.0, plain1=.3, plain2=.3, bass1=1.0, bass2=1.0, cost=6.0, half=0.0, off=0.0)
-MOST_OFF = 1.5      # more suits the takes here, and misses chords that come in on a weak beat (chord_names.cpp)
-FLOOR = dict(root=.89, triad=.86, full=.75, bass=.94, change=.935)     # the reader before this one, on the same random chords: not to fall below
+MOST_OFF = 6.0
+NAMED = [('common', COMMON, False, 0.0), ('melody', COMMON, True, 0.0), ('rare', RARE, False, 0.0), ('wrong', COMMON, False, .1)]
+FLOOR = {('random', 'root'): 0.878, ('random', 'triad'): 0.856, ('random', 'full'): 0.741, ('random', 'change'): 0.931, ('common', 'root'): 0.99, ('common', 'triad'): 0.99, ('common', 'full'): 0.983, ('common', 'change'): 0.992, ('melody', 'root'): 0.864, ('melody', 'triad'): 0.874, ('melody', 'full'): 0.783, ('melody', 'change'): 0.916, ('rare', 'root'): 0.848, ('rare', 'triad'): 0.869, ('rare', 'full'): 0.821, ('rare', 'change'): 0.995, ('wrong', 'root'): 0.81, ('wrong', 'triad'): 0.8, ('wrong', 'full'): 0.705, ('wrong', 'change'): 0.98}          # what the reader before this one gets on these: not to fall below
+SEARCH = ['heard tune', 'true tune', 'random'] + [n[0] for n in NAMED]
 POOL = {}
 
 
@@ -278,16 +311,18 @@ if __name__ == '__main__':
         POOL.setdefault('heard ' + which, []).append((read(Path(a.work, 'notes-mic', n + '.txt')), ref, g))
         POOL.setdefault('true ' + which, []).append((read(Path(a.work, 'truth', n + '.txt')), ref, g))
     POOL['random'] = list(random_takes(np.random.default_rng(1), 60))
+    for k, kinds, melody, wrong in NAMED:
+        POOL[k] = list(named_takes(np.random.default_rng(7), 50, kinds, melody, wrong))
     fit = POOL['heard tune'] + POOL['true tune'] + list(random_takes(np.random.default_rng(2), 400))
     weight = [1.0] * len(POOL['heard tune']) + [.5] * len(POOL['true tune']) + [a.random] * 400
     POOL['model'] = dict(beat=learn(fit, weight, True), whole=learn(fit, weight, False))
     w = dict(START)
     with Pool(20) as pool:
-        res = measure(pool, ['heard tune', 'true tune', 'random'], w)
+        res = measure(pool, SEARCH, w)
         show('start', res)
         goal = lambda r: sum(c * (r[k]['root'] + r[k]['triad'] + 2 * r[k]['full'] + .5 * r[k]['bass'] + .5 * r[k]['change'])
                              for k, c in (('heard tune', 1), ('true tune', .5), ('random', .5))) \
-            - sum(15 * max(0, floor - r['random'][k]) for k, floor in FLOOR.items())
+            - sum(8 * max(0, floor - r[s][k]) for (s, k), floor in FLOOR.items())
         if a.search:
             best = goal(res)
             steps = dict(size1=[.2, .4], size2=[.2, .5], rare1=[.3, .7], rare2=[.3, .7], plain1=[.2, .5], plain2=[.2, .5], bass1=[.4], bass2=[.3, .6], cost=[1.5, 4], half=[1, 3], off=[1, 3])
@@ -298,7 +333,7 @@ if __name__ == '__main__':
                 for _ in range(40):
                     t = {k: max(0.0, v + float(order.normal()) * steps[k][-1] / (1 + turn)) if order.random() < .5 else v for k, v in w.items()}
                     t['off'] = min(t['off'], MOST_OFF)
-                    r = measure(pool, ['heard tune', 'true tune', 'random'], t)
+                    r = measure(pool, SEARCH, t)
                     if goal(r) > best + 1e-4:
                         best, w, res, moved = goal(r), t, r, True
                 for k in w:
@@ -307,7 +342,7 @@ if __name__ == '__main__':
                             t = dict(w, **{k: w[k] + sign * d / (1 + turn * .7)})
                             if min(t[x] for x in ('bass1', 'bass2', 'cost', 'half', 'off')) < 0 or t['off'] > MOST_OFF:
                                 continue
-                            r = measure(pool, ['heard tune', 'true tune', 'random'], t)
+                            r = measure(pool, SEARCH, t)
                             if goal(r) > best + 1e-4:
                                 best, w, res, moved = goal(r), t, r, True
                 print(turn, round(best, 4), {k: round(v, 3) for k, v in w.items()}, flush=True)
