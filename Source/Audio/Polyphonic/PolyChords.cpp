@@ -763,19 +763,17 @@ int effectivePitchClass(const Note& note, const NoteEdit* edit)
         midi += edit->semitones;
     return pitchClassOf(midi);
 }
-} // namespace
 
-std::array<int, 12> chordToneMotion(const Chord& from, const Chord& to, std::uint16_t* missing)
+/** The cheapest way from the source tones to `to`; `given`: tones of `to` (bits over its root) that are played anyway. */
+std::array<int, 12> toneMotion(const std::vector<int>& source, const Chord& to, std::uint16_t given, std::uint16_t* missing)
 {
     std::array<int, 12> motion;
     motion.fill(kNotAChordTone);
-    if (missing != nullptr)
-        *missing = 0;
-    if (from.isNone() || to.isNone())
-        return motion;
-
-    const auto source = tonesOf(from);
     const auto target = tonesOf(to);
+    std::uint16_t givenTargets = 0;
+    for (size_t j = 0; j < target.size(); ++j)
+        if (has(given, ((target[j] - to.root) % 12 + 12) % 12))
+            givenTargets = static_cast<std::uint16_t>(givenTargets | (1u << j));
     constexpr double kUncovered = 4.0; // a lost tone of the new chord, per unit of weight
 
     // Brute force over every assignment: a chord has at most a handful of tones.
@@ -786,7 +784,7 @@ std::array<int, 12> chordToneMotion(const Chord& from, const Chord& to, std::uin
     {
         double cost = 0.0;
         int largest = 0;
-        std::uint16_t covered = 0;
+        std::uint16_t covered = givenTargets;
         for (size_t i = 0; i < source.size(); ++i)
         {
             const int d = circularDelta(source[i], target[pick[i]]);
@@ -810,7 +808,7 @@ std::array<int, 12> chordToneMotion(const Chord& from, const Chord& to, std::uin
             break;
     }
 
-    std::uint16_t covered = 0;
+    std::uint16_t covered = given;
     for (size_t i = 0; i < source.size(); ++i)
     {
         motion[static_cast<size_t>(source[i])] = circularDelta(source[i], target[best[i]]);
@@ -820,6 +818,20 @@ std::array<int, 12> chordToneMotion(const Chord& from, const Chord& to, std::uin
         *missing = static_cast<std::uint16_t>(to.intervals & ~covered);
     return motion;
 }
+} // namespace
+
+std::array<int, 12> chordToneMotion(const Chord& from, const Chord& to, std::uint16_t* missing)
+{
+    if (missing != nullptr)
+        *missing = 0;
+    if (from.isNone() || to.isNone())
+    {
+        std::array<int, 12> motion;
+        motion.fill(kNotAChordTone);
+        return motion;
+    }
+    return toneMotion(tonesOf(from), to, 0, missing);
+}
 
 ChordRetune retuneToChord(const Analysis& analysis, const std::map<int, NoteEdit>& edits,
                           double startSeconds, double endSeconds, const Chord& from, const Chord& to,
@@ -827,7 +839,7 @@ ChordRetune retuneToChord(const Analysis& analysis, const std::map<int, NoteEdit
 {
     ChordRetune result;
     result.edits = edits;
-    const auto motion = chordToneMotion(from, to, &result.missing);
+    auto motion = chordToneMotion(from, to, &result.missing);
     if (from.isNone() || to.isNone())
         return result;
 
@@ -869,6 +881,24 @@ ChordRetune retuneToChord(const Analysis& analysis, const std::map<int, NoteEdit
     float lowest = std::numeric_limits<float>::max();
     for (const auto& t : tones)
         lowest = std::min(lowest, t.midi);
+
+    // What the bass then plays, the notes over it need not: theirs is the cheapest way to the rest (F A C to Dm under a D: the C goes
+    // to F, where the bass had it, and not to a second D).
+    if (to.bass >= 0)
+    {
+        std::vector<int> above;
+        for (const auto& t : tones)
+            if (t.midi > lowest + 0.5f && std::find(above.begin(), above.end(), t.pc) == above.end())
+                above.push_back(t.pc);
+        if (!above.empty())
+        {
+            const int bass = ((to.bass - to.root) % 12 + 12) % 12;
+            const auto over = toneMotion(above, to, has(to.intervals, bass) ? static_cast<std::uint16_t>(1u << bass) : std::uint16_t{0},
+                                         &result.missing);
+            for (const int pc : above)
+                motion[static_cast<size_t>(pc)] = over[static_cast<size_t>(pc)];
+        }
+    }
 
     for (const auto& t : tones)
     {

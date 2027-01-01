@@ -27,6 +27,7 @@ void pitchnet_chords_set(const PitchNetChord*, int);
 
 #include <cmath>
 #include <iostream>
+#include <set>
 
 using namespace CorrectionMacros;
 
@@ -592,10 +593,14 @@ struct FakeHost
     struct Said { int kind; double from, to; std::vector<PitchNetChord> chords; };
     std::vector<Said> said;
     std::vector<PitchNetChord> track;
+    bool edited = false;
     static void heard(void* me, int kind, double from, double to, const PitchNetChord* chords, int count, const char*)
     {
         auto& host = *static_cast<FakeHost*>(me);
         host.said.push_back({kind, from, to, {chords, chords + count}});
+        if (kind == 0 && host.edited) // (what the user set stays)
+            return;
+        host.edited = host.edited || kind != 0;
         std::vector<PitchNetChord> next;
         for (const auto& c : host.track)
             if (c.end <= from + 1e-6 || c.start >= to - 1e-6)
@@ -651,7 +656,16 @@ void sharedChordTrack()
     editor.typeChord(second.start, "Dm", true);
     editor.settle("31 notes to the chord");
     CHECK(std::string(host.track[1].name) == "Dm" && !(project.getPolyphonicEdits() == untouched));
-    CHECK(!host.said.empty() && host.said.back().kind == 1);
+    // the whole chord, over its root: F A C became D A F
+    std::set<int> played;
+    const auto& notes = project.getPolyphonicTake()->analysis->notes;
+    for (size_t i = 0; i < notes.size(); ++i)
+        if (const auto it = project.getPolyphonicEdits().find(static_cast<int>(i)); notes[i].active && it != project.getPolyphonicEdits().end())
+            played.insert(static_cast<int>(std::lround(notes[i].medianMidi() + it->second.semitones)) % 12);
+    CHECK(played.count(2) == 1 && played.count(5) == 1);
+    // what it plays now is told too, and only then
+    editor.roll->shareDetectedChords();
+    CHECK(host.said.back().kind == 0 && std::string(host.said.back().chords[1].name) == "Dm");
 
     pitchnet_chords_connect(nullptr, nullptr);
 }
