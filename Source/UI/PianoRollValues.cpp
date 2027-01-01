@@ -9,7 +9,7 @@
 
 namespace
 {
-std::vector<Note *> sungNotes(const Project *project)
+std::vector<Note *> sungNotes(Project *project)
 {
   std::vector<Note *> notes;
   if (project != nullptr)
