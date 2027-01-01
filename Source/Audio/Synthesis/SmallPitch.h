@@ -113,7 +113,9 @@ inline void keepSmall(std::vector<double> &cents, const std::vector<std::uint8_t
 }
 
 /// How much of the recorded curve's own movement an edited curve still has, 0
-/// to 1: 1 for a moved note, 0 for a flattened one. Read over 0.3 s.
+/// to 1: 1 for a moved note, 0 for a flattened one. Read over 0.3 s, beside the
+/// straight line through each: taking the drift out of a note bends that line,
+/// and a voice trembles as much on a corrected note as on any other.
 inline double shareKept(const std::vector<double> &recorded, const std::vector<double> &edited,
                         const std::vector<std::uint8_t> &clear, int at, int reach)
 {
@@ -123,18 +125,24 @@ inline double shareKept(const std::vector<double> &recorded, const std::vector<d
     --a;
   while (b + 1 < n && b - at < reach && clear[static_cast<size_t>(b + 1)])
     ++b;
-  const double count = b - a + 1;
-  double mr = 0.0, me = 0.0, rr = count, re = count; // one cent: a curve with no movement of its own counts as kept
+  const double count = b - a + 1, middle = 0.5 * (a + b);
+  double mr = 0.0, me = 0.0, tr = 0.0, te = 0.0, tt = 1.0e-9;
   for (int i = a; i <= b; ++i)
   {
+    const double t = i - middle;
     mr += recorded[static_cast<size_t>(i)] / count;
     me += edited[static_cast<size_t>(i)] / count;
+    tr += t * recorded[static_cast<size_t>(i)];
+    te += t * edited[static_cast<size_t>(i)];
+    tt += t * t;
   }
+  double rr = count, re = count; // one cent: a curve with no movement of its own counts as kept
   for (int i = a; i <= b; ++i)
   {
-    const double r = recorded[static_cast<size_t>(i)] - mr;
+    const double t = i - middle;
+    const double r = recorded[static_cast<size_t>(i)] - mr - t * tr / tt;
     rr += r * r;
-    re += r * (edited[static_cast<size_t>(i)] - me);
+    re += r * (edited[static_cast<size_t>(i)] - me - t * te / tt);
   }
   return std::clamp(re / rr, 0.0, 1.0);
 }

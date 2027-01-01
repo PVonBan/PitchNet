@@ -131,8 +131,22 @@ std::vector<float> scalePitchDrift(const std::vector<float>& deltaPitch, float f
   // note model that places the blob by a different statistic) therefore lands
   // on the blob at 0%, as in Melodyne, instead of parking at that mean.
   auto result = deltaPitch;
+  // What goes is the note's place as a whole, and the wandering inside it. Not
+  // the slides into and out of the note: those are how it is sung, and a voice
+  // without them sounds like a machine.
+  const int n = static_cast<int>(trend.size());
+  const int slide = std::max(1, static_cast<int>(std::lround(0.12 * SAMPLE_RATE / HOP_SIZE)));
+  double sum = 0.0, total = 0.0;
+  std::vector<float> inside(trend.size());
+  for (int i = 0; i < n; ++i) {
+    const float t = std::min(1.0f, (std::min(i, n - 1 - i) + 0.5f) / static_cast<float>(slide));
+    inside[static_cast<size_t>(i)] = t * t * (3.0f - 2.0f * t);
+    sum += inside[static_cast<size_t>(i)] * trend[static_cast<size_t>(i)];
+    total += inside[static_cast<size_t>(i)];
+  }
+  const float place = static_cast<float>(sum / total);
   for (size_t i = 0; i < result.size(); ++i)
-    result[i] += (factor - 1.0f) * trend[i];
+    result[i] += (factor - 1.0f) * (place + inside[i] * (trend[i] - place));
   return result;
 }
 

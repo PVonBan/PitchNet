@@ -19,10 +19,12 @@
 //   reach         how far an edit's sound runs into a neighbour that was not moved (ms: median, worst), until 40 dB under it
 //   dip, bump     the level within 120 ms of a join against the original's there (dB: worst fall, worst rise); clicks: bursts at joins (all)
 //   holes         joins where it falls by more than 6 dB; same: untouched notes that are still the recording itself (within a few ms), of all untouched notes
+// With --macro <centre,drift> (any number of them): the pitch macro over every note of the take, and how alive the pitch still is (life below).
 // With --classify: which engine the app picks for each recording by itself (voice or instrument), and why.
 // Recordings are only read. Needs Resources/models in the working folder or beside the program.
 #include "../../Source/Audio/EditorController.h"
 #include "../../Source/Utils/OnnxRuntime.h"
+#include "../../Source/Utils/CorrectionMacros.h"
 #include "../../Source/Utils/PitchCurveProcessor.h"
 #include <cmath>
 #include <complex>
@@ -330,6 +332,31 @@ struct Editor
         return Buffer(w.getReadPointer(0), w.getReadPointer(0) + w.getNumSamples());
     }
 
+    // The pitch macro over the whole take, as its window does it: every note's centre to its semitone and the drift taken out, 0..100 %.
+    Buffer correct(const Project& analysed, float centre, float drift, SynthesisEngineType engine)
+    {
+        auto& p = *controller.getProject();
+        p = analysed;
+        int first = 1 << 30, last = 0;
+        for (auto& note : p.getNotes())
+        {
+            if (note.isRest()) continue;
+            const float sung = note.getMidiNote(), off = sung - CorrectionMacros::pitchTarget(sung, false, p), most = (100.0f - centre) * 0.005f;
+            if (std::abs(off) > most) note.setMidiNoteFromPitchCorrection(sung - off + std::copysign(most, off));
+            note.setPitchDrift(1.0f - drift / 100.0f); note.markDirty(); note.markSynthDirty();
+            first = std::min(first, note.getStartFrame()); last = std::max(last, note.getEndFrame());
+        }
+        PitchCurveProcessor::rebuildBaseFromNotes(p);
+        p.markNoteEditDirtyRange(first, last);
+        controller.setSynthesisEngineType(engine);
+        std::atomic<bool> rerun{false}; bool done = false, ok = false;
+        controller.resynthesizeIncrementalAsync(p, nullptr, [&](bool good) { ok = good; done = true; }, rerun, true);
+        waitFor([&] { return done; }, 300);
+        if (!ok || controller.getSynthesisEngineType() != engine) return {};
+        const auto& w = p.getAudioData().waveform;
+        return Buffer(w.getReadPointer(0), w.getReadPointer(0) + w.getNumSamples());
+    }
+
     Buffer move(const Project& analysed, double st, SynthesisEngineType engine, double& ms)
     {
         auto& p = *controller.getProject();
@@ -466,15 +493,68 @@ int phraseMode(Editor& editor, const std::vector<std::pair<juce::String, Buffer>
 }
 } // namespace
 
+// What makes a corrected voice sound like a machine, read from the sound (--macro centre,drift): the same numbers of the recording beside it.
+//   fine   how far the pitch trembles around its own 120 ms average inside the notes (cents, median): a voice never holds still
+//   still  the part of the sung time in which the pitch moves less than 2 cents in 50 ms (%)
+//   join   the steepest the pitch moves where one note runs into the next a semitone or more away (cents in 10 ms, median and 90 %): slid, or switched
+//   slide  how far a note starts and ends from its own middle (cents, mean over the notes' first and last 60 ms): the scoops and falls of singing
+//   wander how far the pitch goes from the note's own middle in the long notes, 100 ms at a time (cents rms, median): not held like a machine
+//   off    how far the notes' middles are from a semitone (cents, median)
+struct Life { double fine = NAN, still = NAN, join = NAN, join90 = NAN, slide = NAN, wander = NAN, off = NAN; };
+Life life(const Project& p, const Buffer& x)
+{
+    const int step = kRate / 200;                                // 5 ms
+    const int frames = (int)x.size() / step; std::vector<double> c((size_t)frames, NAN);
+    const auto& mask = p.getAudioData().voicedMask; const auto& f0 = p.getAudioData().denseF0.empty() ? p.getAudioData().f0 : p.getAudioData().denseF0;
+    for (int i = 0; i < frames; ++i)
+    {
+        const size_t f = (size_t)((double)i * step / kHop); if (f >= mask.size() || f >= f0.size() || !mask[f] || f0[f] <= 0) continue;
+        // the period near the recording's (the macro moves it by less than a semitone and a bit), over about three of them
+        const double want = kRate / f0[f]; const int half = (int)std::max(want * 1.5, 200.0), lo = (int)(want * 0.88), hi = (int)(want * 1.14) + 1, a = i * step - half - hi / 2;
+        if (a < 1 || a + 2 * half + hi + 1 >= (int)x.size()) continue;
+        double best = -1; int at = 0; std::vector<double> r((size_t)(hi - lo + 1));
+        double aa = 1e-12; for (int k = 0; k < 2 * half; ++k) aa += x[(size_t)(a + k)] * (double)x[(size_t)(a + k)];
+        for (int lag = lo; lag <= hi; ++lag) { double ab = 0, bb = 1e-12; for (int k = 0; k < 2 * half; ++k) { const double v = x[(size_t)(a + k + lag)]; ab += x[(size_t)(a + k)] * v; bb += v * v; } r[(size_t)(lag - lo)] = ab / std::sqrt(aa * bb); if (r[(size_t)(lag - lo)] > best) { best = r[(size_t)(lag - lo)]; at = lag - lo; } }
+        if (best < 0.7 || at == 0 || at == hi - lo) continue;
+        const double y0 = r[(size_t)at - 1], y1 = r[(size_t)at], y2 = r[(size_t)at + 1], d = y0 - 2 * y1 + y2;
+        c[(size_t)i] = 6900 + 1200 * std::log2(kRate / (lo + at + (d < -1e-12 ? 0.5 * (y0 - y2) / d : 0.0)) / 440.0);
+    }
+    std::vector<double> fine, off, join, slide, wander; int still = 0, sung = 0; const auto* before = static_cast<const Note*>(nullptr);
+    const auto frameOf = [&](int f) { return (int)((double)f * kHop / step); };
+    for (const auto& note : p.getNotes())
+    {
+        if (note.isRest()) continue;
+        const int a = frameOf(note.getStartFrame()), b = std::min(frames, frameOf(note.getEndFrame()));
+        std::vector<double> mid; for (int i = a + (b - a) / 4; i < b - (b - a) / 4; ++i) if (std::isfinite(c[(size_t)i])) mid.push_back(c[(size_t)i]);
+        if (mid.size() > 8) { const double m = median(mid); off.push_back(std::abs(m - 100 * std::round(m / 100)));
+            const auto mean = [&](int from, int to) { double s = 0; int n = 0; for (int i = from; i < to; ++i) if (std::isfinite(c[(size_t)i])) { s += c[(size_t)i]; ++n; } return n * 2 >= to - from ? s / n : (double)NAN; };
+            for (const double e : { mean(a, a + 12), mean(b - 12, b) }) if (std::isfinite(e) && std::abs(e - m) < 700) slide.push_back(std::abs(e - m));
+            if (b - a >= 80) { double s = 0; int n = 0; for (int i = a + 20; i + 40 <= b; i += 20) if (const double e = mean(i, i + 20); std::isfinite(e) && std::abs(e - m) < 100) { s += (e - m) * (e - m); ++n; } if (n > 1) wander.push_back(std::sqrt(s / n)); } }
+        for (int i = a + 12; i + 12 < b; ++i)
+        {
+            double sum = 0; bool all = true; for (int k = -12; k <= 12 && all; ++k) { all = std::isfinite(c[(size_t)(i + k)]); if (all) sum += c[(size_t)(i + k)]; }
+            if (!all) continue;
+            fine.push_back(std::abs(c[(size_t)i] - sum / 25)); ++sung; still += std::abs(c[(size_t)(i + 5)] - c[(size_t)(i - 5)]) < 2;
+        }
+        if (before && note.getStartFrame() - before->getEndFrame() < 4 && std::abs(note.getMidiNote() - before->getMidiNote()) >= 1)
+        {
+            double most = 0; for (int i = std::max(2, a - 20); i < std::min(frames - 2, a + 20); ++i) if (std::isfinite(c[(size_t)(i - 1)]) && std::isfinite(c[(size_t)(i + 1)])) most = std::max(most, std::abs(c[(size_t)(i + 1)] - c[(size_t)(i - 1)]));
+            if (most > 0) join.push_back(most);
+        }
+        before = &note;
+    }
+    Life l; l.fine = median(fine); l.still = sung ? 100.0 * still / sung : NAN; l.join = median(join); l.join90 = percentile(join, 0.9); l.off = median(off); double s = 0; for (double v : slide) s += v; l.slide = slide.empty() ? NAN : s / (double)slide.size(); l.wander = median(wander); return l;
+}
+
 int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
-    juce::StringArray files, engines{"psola", "neural"}, shifts{"-12", "-5", "5", "12"}; double seconds = 12; bool roundTrip = false, synthetic = false, phrase = false, few = false, classify = false, notes = false, swift = false, poly = false, room = false, noise = false, curve = false; juce::File keep;
+    juce::StringArray files, engines{"psola", "neural"}, shifts{"-12", "-5", "5", "12"}; double seconds = 12; bool roundTrip = false, synthetic = false, phrase = false, few = false, classify = false, notes = false, swift = false, poly = false, room = false, noise = false, curve = false; juce::File keep; juce::StringArray macros;
     for (int i = 1; i < argc; ++i)
     {
         const juce::String a(argv[i]); const auto next = [&] { return juce::String(i + 1 < argc ? argv[++i] : ""); };
         if (a == "--engines") engines = juce::StringArray::fromTokens(next(), ",", ""); else if (a == "--shifts") shifts = juce::StringArray::fromTokens(next(), ",", "");
-        else if (a == "--seconds") seconds = next().getDoubleValue(); else if (a == "--roundtrip") roundTrip = true; else if (a == "--synthetic") synthetic = true; else if (a == "--phrase") phrase = true; else if (a == "--classify") classify = true; else if (a == "--notes") { notes = true; seconds = 1.0e6; } else if (a == "--f0") { notes = curve = true; seconds = 1.0e6; } else if (a == "--swift") swift = true; else if (a == "--rmvpe") swift = false; else if (a == "--times") editor_times = true; else if (a == "--poly") poly = true; else if (a == "--room") room = true; else if (a == "--noise") noise = true; else if (a == "--few") phrase = few = true;
+        else if (a == "--seconds") seconds = next().getDoubleValue(); else if (a == "--roundtrip") roundTrip = true; else if (a == "--synthetic") synthetic = true; else if (a == "--phrase") phrase = true; else if (a == "--classify") classify = true; else if (a == "--notes") { notes = true; seconds = 1.0e6; } else if (a == "--f0") { notes = curve = true; seconds = 1.0e6; } else if (a == "--swift") swift = true; else if (a == "--rmvpe") swift = false; else if (a == "--times") editor_times = true; else if (a == "--poly") poly = true; else if (a == "--room") room = true; else if (a == "--noise") noise = true; else if (a == "--few") phrase = few = true; else if (a == "--macro") macros.add(next());
         else if (a == "--keep") { keep = juce::File(next()); keep.createDirectory(); } else files.add(a);
     }
     juce::String error;
@@ -533,6 +613,24 @@ int main(int argc, char** argv)
     }
     if (phrase) { std::vector<std::pair<juce::String, Buffer>> list; for (auto& t : takes) list.push_back({ t.name, t.x }); return phraseMode(editor, list, engines, keep, few); }
     std::printf("%-26s %-6s %4s | %6s %5s | %5s %5s | %5s %5s %5s %6s | %5s %6s %6s %5s | %5s %5s | %6s\n", "take", "engine", "st", "loud", "level", "peak", "pk95", "cents", "gross", "oct", "rough", "env", "air", "clicks", "cons", "rt", "ideal", "ms");
+    if (!macros.isEmpty())
+    {
+        std::printf("%-28s %-7s %8s | %5s %5s | %5s %5s | %5s %6s | %5s\n", "take", "engine", "macro", "fine", "still", "join", "90 %", "slide", "wander", "off");
+        for (auto& take : takes)
+        {
+            const auto analysed = editor.analyse(take.x); if (!analysed || analysed->isPolyphonic()) { std::printf("%-28s no vocal notes found\n", take.name.toRawUTF8()); continue; }
+            const auto show = [&](const char* engine, const char* macro, const Buffer& x) { const auto l = life(*analysed, x); std::printf("%-28s %-7s %8s | %5.1f %5.1f | %5.0f %5.0f | %5.1f %6.1f | %5.1f\n", take.name.substring(0, 28).toRawUTF8(), engine, macro, l.fine, l.still, l.join, l.join90, l.slide, l.wander, l.off); std::fflush(stdout); };
+            show("-", "as sung", take.x);
+            for (auto& engine : engines) for (auto& m : macros)
+            {
+                const auto out = editor.correct(*analysed, m.upToFirstOccurrenceOf(",", false, false).getFloatValue(), m.fromFirstOccurrenceOf(",", false, false).getFloatValue(), engine == "psola" ? SynthesisEngineType::Psola : SynthesisEngineType::Vocoder);
+                if (out.empty()) { std::printf("%-28s %-7s %8s no render\n", take.name.toRawUTF8(), engine.toRawUTF8(), m.toRawUTF8()); continue; }
+                if (keep != juce::File()) write(keep.getChildFile(take.name.replaceCharacter('/', '_') + "_" + engine + "_macro" + m.replaceCharacter(',', '-') + ".wav"), out);
+                show(engine.toRawUTF8(), m.toRawUTF8(), out);
+            }
+        }
+        return 0;
+    }
     struct Total { std::vector<Score> all; }; std::map<std::pair<juce::String, int>, Total> totals;
     auto print = [](const juce::String& name, const juce::String& engine, double st, const Score& s) {
         std::printf("%-26s %-6s %+5.1f | %+6.2f %5.2f | %+5.1f %+5.1f | %5.1f %5.1f %5.1f %+6.2f | %5.2f %+6.2f %6.2f %5.2f | %5.2f %5.2f | %6.0f\n", name.substring(0, 26).toRawUTF8(), engine.toRawUTF8(), st, s.loud, s.level, s.peak, s.pk95, s.cents, s.gross, s.octave, s.rough, s.env, s.air, s.clicks, s.cons, s.rt, s.ideal, s.ms); std::fflush(stdout); };

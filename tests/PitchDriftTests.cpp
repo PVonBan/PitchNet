@@ -35,6 +35,16 @@ int main() {
     }
     // Remove the ramp while retaining the 6 Hz vibrato (under 2 cents RMS error).
     assert(std::sqrt(residual / (curve.size() - 60)) < 0.02);
+    // A note sung with a scoop up to it and a fall off it keeps both, and only
+    // its middle is held: without them a voice sounds like a machine.
+    std::vector<float> sungNote(60, 0.2f);
+    for (int i = 0; i < 12; ++i) {
+        sungNote[static_cast<size_t>(i)] -= 0.8f * (1.0f - i / 12.0f);
+        sungNote[sungNote.size() - 1 - static_cast<size_t>(i)] -= 0.5f * (1.0f - i / 12.0f);
+    }
+    const auto held = scalePitchDrift(sungNote, 0);
+    assert(held.front() < -0.65f && held.back() < -0.35f);
+    for (size_t i = 24; i < 36; ++i) assert(std::abs(held[i]) < 0.04f);
     const auto composed = applyAllTransformations(curve, 0, 0, 1, 0, 0, {}, 0);
     assert(composed == flat);
     const auto zeroVibrato = applyAllTransformations(curve, 0, 0, 0, 0, 0, {}, 0);
