@@ -381,6 +381,8 @@ class Material(torch.utils.data.IterableDataset):
         mix *= 10 ** (U(-30, 0) / 20) / (np.abs(mix).max() + 1e-9)
         return mix, note, onset, weight
 
+    LATE = .017        # s: the annotated starts come this much after the attack (against the onsets of the recorded instruments)
+
     def played(self, rng):
         """A stretch of a real take, retuned by reading it faster or slower."""
         n = int(self.SECONDS * SR)
@@ -395,6 +397,7 @@ class Material(torch.utils.data.IterableDataset):
         note = np.zeros((int(n / HOP) + 4, 88), np.float32)
         onset, weight = np.zeros_like(note), np.ones_like(note)
         for on, off, midi in c['notes']:
+            on -= self.LATE
             on, off = (on * SR - a) / ratio / HOP, (off * SR - a) / ratio / HOP
             k = int(round(midi + shift)) - 21
             if off <= 0 or on >= len(note) or not 0 <= k < 88:
