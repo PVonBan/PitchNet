@@ -195,7 +195,8 @@ int main()
     roll.finishMatchToLead(true, 100, 100);
     CHECK(near(P[1].getMidiNote(), 77.0) && P[0].getMidiNote() == 76);
     std::cout << "matched: " << P[0].getStartFrame() << "-" << P[0].getEndFrame() << ", " << P[1].getStartFrame() << "-" << P[1].getEndFrame() << "\n";
-    CHECK(P[0].getStartFrame() == 17 && P[1].getStartFrame() == 67 && P[1].getEndFrame() == 117);
+    // (the first note of a file can only start later: the sound before it reaches the start)
+    CHECK(P[0].getStartFrame() == 19 && P[0].getEndFrame() == 57 && P[1].getStartFrame() == 67 && P[1].getEndFrame() == 117);
     CHECK(P[2].getMidiNote() == 79 && P[2].getStartFrame() == 200 && L[0].getStartFrame() == 60);
     history.undo();
     CHECK(near(P[1].getMidiNote(), 77.3) && P[0].getStartFrame() == 19 && P[0].getEndFrame() == 59);
