@@ -2610,17 +2610,44 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
       if (frame >= 0 && frame < static_cast<int>(voicedMask.size()) &&
           voicedMask[static_cast<size_t>(frame)])
         voicedRange[static_cast<size_t>(frame - startFrame)] = 1;
-    // A steady voice sounds made: the movement the detector smoothed away goes back in.
-    smallpitch::intoCurve(adjustedF0Range, dspRequest);
-    auto onInferred = [request = std::move(dspRequest),
-                       deliver = std::function<void(std::vector<float>)>(
-                           std::move(onRendered))](std::vector<float> audio) {
-      if (!audio.empty())
-        PsolaSynthesizer::matchLevel(audio, request);
-      deliver(std::move(audio));
+    // Everything that takes time has a thread of its own, before and after the
+    // vocoder's: the small pitch movement, then the level, breath and note
+    // starts (which run the Classic engine too). On the message thread, where
+    // the vocoder answers, the host's whole window stopped for them.
+    auto request = std::make_shared<DspSynthesisRequest>(std::move(dspRequest));
+    auto deliver = std::make_shared<std::function<void(std::vector<float>)>>(
+        std::move(onRendered));
+    auto onInferred = [request, deliver, capturedCancelFlag](
+                          std::vector<float> audio) {
+      if (audio.empty() || capturedCancelFlag->load()) {
+        (*deliver)(std::move(audio));
+        return;
+      }
+      std::thread([request, deliver, capturedCancelFlag,
+                   audio = std::move(audio)]() mutable {
+        PsolaSynthesizer::matchLevel(audio, *request, capturedCancelFlag);
+        juce::MessageManager::callAsync(
+            [deliver, audio = std::move(audio)]() mutable {
+              (*deliver)(std::move(audio));
+            });
+      }).detach();
     };
-    vocoder->inferAsync(std::move(melRange), std::move(adjustedF0Range),
-                        std::move(onInferred), capturedCancelFlag,
-                        std::move(voicedRange));
+    std::thread([state = state, engine = vocoder, request, capturedCancelFlag,
+                 mel = std::move(melRange), f0 = std::move(adjustedF0Range),
+                 voiced = std::move(voicedRange),
+                 onInferred = std::move(onInferred)]() mutable {
+      // A steady voice sounds made: the movement the detector smoothed away goes back in.
+      if (!capturedCancelFlag->load())
+        smallpitch::intoCurve(f0, *request);
+      juce::MessageManager::callAsync(
+          [state, engine, capturedCancelFlag, mel = std::move(mel),
+           f0 = std::move(f0), voiced = std::move(voiced),
+           onInferred = std::move(onInferred)]() mutable {
+            if (state->alive) // the vocoder goes with the synthesizer's owner
+              engine->inferAsync(std::move(mel), std::move(f0),
+                                 std::move(onInferred), capturedCancelFlag,
+                                 std::move(voiced));
+          });
+    }).detach();
   }
 }

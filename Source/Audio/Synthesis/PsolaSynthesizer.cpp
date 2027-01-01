@@ -899,7 +899,8 @@ void holdConsonants(std::vector<float> &output, const PsolaSynthesizer::Request 
 } // namespace
 
 void PsolaSynthesizer::matchLevel(std::vector<float> &output,
-                                  const Request &request) {
+                                  const Request &request,
+                                  const std::shared_ptr<std::atomic<bool>> &cancelFlag) {
   const int frames = request.numOutputFrames;
   if (frames <= 0 || request.hopSize <= 0 || request.source.empty() ||
       static_cast<int>(request.sourceFrame.size()) < frames ||
@@ -907,13 +908,21 @@ void PsolaSynthesizer::matchLevel(std::vector<float> &output,
     return;
   const int samples = std::min(static_cast<int>(output.size()), frames * request.hopSize);
   applyLocalGainMatch(output, request, samples);
+  if (isCancelled(cancelFlag))
+    return;
   const bool cleaned = cleanBetweenHarmonics(output, request, samples);
   if (matchHarmonics(output, request, samples, true) || cleaned)
     applyLocalGainMatch(output, request, samples);
+  if (isCancelled(cancelFlag))
+    return;
   // The neural vocoder keeps the balance on downward shifts by itself.
   matchTreble(output, request, samples, true);
+  if (isCancelled(cancelFlag))
+    return;
   restoreBreath(output, request, samples);
   holdConsonants(output, request, samples);
+  if (isCancelled(cancelFlag))
+    return;
   keepHardStarts(output, request, samples);
 }
 

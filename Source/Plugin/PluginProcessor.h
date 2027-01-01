@@ -438,7 +438,7 @@ private:
   /** Detect parameter changes on audio thread and dispatch to message thread. */
   void checkParameterChanges();
   bool restoreProjectJsonToProcessorState(const juce::String &projectJson);
-  void publishPersistentProjectSnapshot(const Project &project);
+  void publishPersistentProjectSnapshot(const Project &project, bool notifyHost = true);
   void attachMacroParameters(Project &project);
   void adoptMacroParameters(Project &project);
 

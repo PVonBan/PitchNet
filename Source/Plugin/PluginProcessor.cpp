@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "../Utils/CorrectionMacros.h"
 #include "../Utils/AudioResampler.h"
 #include "../Audio/BreathSibilanceAnalysis.h"
 #include "../Audio/EditorController.h"
@@ -2059,8 +2060,9 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
             else
               araRegions[renderRegionKey].project =
                   std::make_unique<Project>(*renderedProject);
+            // (the clip's own change is told below, when there is one)
             if (renderRegionKey == activeRegionKey)
-              publishPersistentProjectSnapshot(*renderedProject);
+              publishPersistentProjectSnapshot(*renderedProject, false);
 
             if (renderModification != nullptr) {
               juce::MemoryBlock projectArchive;
@@ -2242,7 +2244,8 @@ void PitchNetAudioProcessor::updateProjectStateFromEditor(
       (!stateProject.getAudioData().f0.empty() || stateProject.isPolyphonic());
   cachedPitchOffset = stateProject.getGlobalPitchOffset();
   cachedFormantShift = stateProject.getFormantShift();
-  publishPersistentProjectSnapshot(stateProject);
+  // (a clip's own change is told below, when its sound has changed)
+  publishPersistentProjectSnapshot(stateProject, araRegionScopedProject == nullptr);
 
 #if JucePlugin_Enable_ARA
   // Publish per-region state only when the canvas actually holds the ACTIVE
@@ -3365,13 +3368,22 @@ void PitchNetAudioProcessor::updateActiveAraRegionProperties(
       pitchnetRegionSelector(*region) != activeRegionSelector)
     return;
 
-  activeModification = region->getAudioModification<PitchNetAudioModification>();
+  auto *modification = region->getAudioModification<PitchNetAudioModification>();
+  const auto newEnd = std::max(newStart, region->getEndInPlaybackTime());
+  const auto newStartSample = region->getStartInAudioModificationSamples();
+  // A host may rewrite a region's properties as they are, in answer to our own
+  // content change (Tracktion does, for every clip). Taking that for a move
+  // copied the whole project and told the host of a change, which it answered
+  // the same way: round and round, for as long as the editor was open.
+  if (modification == activeModification && newStart == activeRegionStartSeconds &&
+      newEnd == activeRegionEndSeconds && newStartSample == activeStartSampleInModification)
+    return;
+
+  activeModification = modification;
   refreshOriginalPlayback();
   activeRegionStartSeconds = newStart;
-  activeRegionEndSeconds =
-      std::max(activeRegionStartSeconds, region->getEndInPlaybackTime());
-  activeStartSampleInModification =
-      region->getStartInAudioModificationSamples();
+  activeRegionEndSeconds = newEnd;
+  activeStartSampleInModification = newStartSample;
 
   if (mainComponent != nullptr && canvasShowsActiveAraRegion) {
     mainComponent->updateHostAudioTimelineOffset(0.0);
@@ -3380,7 +3392,8 @@ void PitchNetAudioProcessor::updateActiveAraRegionProperties(
     if (auto *project = mainComponent->getProject()) {
       stampRegionSpanInModificationTime(*project, region);
 
-      publishPersistentProjectSnapshot(*project);
+      // the host moved it, so it knows
+      publishPersistentProjectSnapshot(*project, false);
 
       if (araAnalysisReady)
         mainComponent->bindRealtimeProcessor(realtimeProcessor);
@@ -4611,6 +4624,14 @@ void PitchNetAudioProcessor::attachMacroParameters(Project &project) {
     macroParameters->projectKeyMode = project.getProjectKeyMode();
     macroParameters->projectKeyInitialized = true;
   }
+  // (a take saved before the tuning was found by itself finds it here)
+  if (!macroParameters->tuningFound && !macroParameters->tuningChosen) {
+    CorrectionMacros::findTuning(project);
+    const auto &found = *project.getMacroParameters();
+    macroParameters->pitchReferenceHz = found.pitchReferenceHz;
+    macroParameters->tuningFound = found.tuningFound;
+    macroParameters->tuningChosen = found.tuningChosen;
+  }
   project.setMacroParameters(macroParameters);
 }
 
@@ -4636,9 +4657,9 @@ void PitchNetAudioProcessor::setAraDocumentController(
 }
 
 void PitchNetAudioProcessor::publishPersistentProjectSnapshot(
-    const Project &project) {
+    const Project &project, bool notifyHost) {
   if (araDocumentController)
-    araDocumentController->setDocumentProjectSnapshot(project);
+    araDocumentController->setDocumentProjectSnapshot(project, notifyHost);
 }
 
 void PitchNetAudioProcessor::ensureHeadlessAraBinding() {
@@ -4712,7 +4733,7 @@ void PitchNetAudioProcessor::changeAraTrackAnalysisMode(const AnalysisModeState 
 bool PitchNetAudioProcessor::activeAraTrackHasEdits() { return false; }
 
 void PitchNetAudioProcessor::publishPersistentProjectSnapshot(
-    const Project &) {}
+    const Project &, bool) {}
 
 PitchNetAudioProcessor::~PitchNetAudioProcessor() {
   captureTakeLauncher.cancelPendingUpdate();

@@ -56,8 +56,10 @@ public:
    * the source slice and curves of @p request (sourceF0 and sourceVoiced are
    * not needed). PSOLA does this itself; the neural vocoder's output needs it
    * too, as its level falls when pitched down and rises when pitched up.
+   * Stops early, the output unfinished, when @p cancelFlag is set.
    */
-  static void matchLevel(std::vector<float> &output, const Request &request);
+  static void matchLevel(std::vector<float> &output, const Request &request,
+                         const std::shared_ptr<std::atomic<bool>> &cancelFlag = nullptr);
 
   /**
    * Pitch marks for @p request's source slice, one per pitch period inside

@@ -2167,6 +2167,7 @@ void PitchNetDocumentController::willRemovePlaybackRegionFromAudioModification(
 
   deferredRegionUpdates.erase(std::remove(deferredRegionUpdates.begin(),
       deferredRegionUpdates.end(), playbackRegion), deferredRegionUpdates.end());
+  movedRegions.erase(playbackRegion);
   if (playbackRegion == currentPlaybackRegion) {
     previewState.previewedRegion.store(nullptr);
     currentPlaybackRegion = nullptr;
@@ -2179,6 +2180,18 @@ void PitchNetDocumentController::willRemovePlaybackRegionFromAudioModification(
   // snapshotRegionState() preserves an archive for version reactivation.
   // Release the live Project and undo manager in willDestroyPlaybackRegion().
   currentDocument = audioSource->getDocument();
+}
+
+void PitchNetDocumentController::willUpdatePlaybackRegionProperties(
+    juce::ARAPlaybackRegion *region,
+    juce::ARAPlaybackRegion::PropertiesPtr to) {
+  if (region != nullptr && to != nullptr &&
+      (to->startInPlaybackTime != region->getStartInPlaybackTime() ||
+       to->durationInPlaybackTime != region->getDurationInPlaybackTime() ||
+       to->startInModificationTime != region->getStartInAudioModificationTime() ||
+       to->durationInModificationTime !=
+           region->getDurationInAudioModificationTime()))
+    movedRegions.insert(region);
 }
 
 void PitchNetDocumentController::didUpdatePlaybackRegionProperties(
@@ -2201,6 +2214,7 @@ void PitchNetDocumentController::didUpdatePlaybackRegionProperties(
   }
 
   const auto updatedKey = pitchnetRegionKey(*playbackRegion);
+  const bool moved = movedRegions.erase(playbackRegion) > 0;
   if (!shouldProcessPlaybackRegion(playbackRegion))
     return;
 
@@ -2217,7 +2231,7 @@ void PitchNetDocumentController::didUpdatePlaybackRegionProperties(
   const bool hasNoProcessorSelection =
       processor == nullptr || processor->getActiveAraRegionKey().isEmpty();
   const bool canFollowMovedRegion =
-      processor != nullptr && !isProcessorActiveRegion &&
+      moved && processor != nullptr && !isProcessorActiveRegion &&
       !processor->isAraRegionCanvasAnalysisPending();
 
   if (isProcessorActiveRegion || hasNoProcessorSelection ||

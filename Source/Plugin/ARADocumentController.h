@@ -404,6 +404,9 @@ public:
   void willRemovePlaybackRegionFromAudioModification(
       juce::ARAAudioModification *audioModification,
       juce::ARAPlaybackRegion *playbackRegion) override;
+  void willUpdatePlaybackRegionProperties(
+      juce::ARAPlaybackRegion *playbackRegion,
+      juce::ARAPlaybackRegion::PropertiesPtr newProperties) override;
   void didUpdatePlaybackRegionProperties(
       juce::ARAPlaybackRegion *playbackRegion) override;
   void willDestroyPlaybackRegion(juce::ARAPlaybackRegion *playbackRegion)
@@ -556,6 +559,9 @@ private:
   void pushHostMusicalTimelineToEditor();
   void pushHostChordsToEditor();
   std::vector<juce::ARAPlaybackRegion *> deferredRegionUpdates;
+  // Regions whose place the host really changed, until they are followed: a
+  // host may also send every region's properties again as they are.
+  std::set<juce::ARAPlaybackRegion *> movedRegions;
   void stopAnalysisThread();
 
   struct AnalysisState {

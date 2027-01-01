@@ -2,6 +2,7 @@
 #include "BreathSibilanceAnalysis.h"
 #include "NoteEdges.h"
 #include "OctaveErrorRepair.h"
+#include "../Utils/CorrectionMacros.h"
 #include "../Utils/NoteAmplitude.h"
 #include "../Utils/AudioResampler.h"
 #include "../Utils/SHA256Utils.h"
@@ -1427,6 +1428,7 @@ bool EditorController::analyzePolyphonicTake(
   // (feature review #15).
   if (!percussive)
     ScaleUtils::detectAndApplyScale(targetProject);
+    CorrectionMacros::findTuning(targetProject);
 
   LOG("Polyphonic analysis: " + juce::String(activeNotes) + " notes (" +
       juce::String(static_cast<int>(take->analysis->notes.size()) - activeNotes) +
@@ -1924,6 +1926,7 @@ void EditorController::analyzeAudioImpl(
 
   PitchCurveProcessor::rebuildCurvesFromSource(targetProject, audioData.f0);
   ScaleUtils::detectAndApplyScale(targetProject);
+  CorrectionMacros::findTuning(targetProject);
 
   if (onComplete)
     onComplete();
