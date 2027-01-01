@@ -625,7 +625,7 @@ void PianoRollComponent::syncChordLaneVisibility()
   // Chords PitchNet detects need a polyphonic take, and the plug-in shows
   // only the host's.
   const bool visible = chordTrackEnabled &&
-                       (chordLane->showsHostChords() ||
+                       (chordLane->hasHostChords() || // (an empty shared one: where a take could fill it)
                         (isPolyphonicActive() && !chordTrackHostOnly));
   if (coordMapper == nullptr || coordMapper->isChordLaneVisible() == visible)
     return;

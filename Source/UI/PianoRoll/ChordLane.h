@@ -51,6 +51,7 @@ public:
   void setHostChords(std::vector<polyphonic::ChordSpan> timelineChords);
   /** With a host that shares its chord track (ChordLink.h) the lane is its, also while it is empty. */
   void setLinked(bool on) { linked = on; }
+  bool hasHostChords() const { return !hostChords.empty(); }
   bool showsHostChords() const { return linked || !hostChords.empty(); }
   /** The user's split / merge segmentation is in use. */
   bool isSegmentedByUser() const;
