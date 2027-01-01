@@ -224,9 +224,9 @@ def track(a, jobs):
     for i in range(len(jobs)):
         spans = []
         for row in (tmp / str(i)).read_text().splitlines():
-            s, e, root, bass, tones, margin = row.split()[:6]
+            s, e, root, bass, tones, margin = (row.split() + ['0'])[:6]
             spans.append((float(s), float(e), (int(root), int(bass), frozenset(k for k in range(12) if int(tones) >> k & 1))))
-            MARGIN[(len(out), float(s))] = float(margin)
+            MARGIN[(len(out), float(s))] = float(margin) if re.fullmatch(r'[-\d.e+]+', margin) else 0.0      # (an older chord_track gives none)
         out.append(spans)
     subprocess.run(['rm', '-rf', str(tmp)])
     return out
