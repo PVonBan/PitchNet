@@ -99,10 +99,10 @@ def random_takes(rng, count):
     """Random progressions from true notes, as chord_names.cpp plays them: not a guitar's voicings."""
     for _ in range(count):
         notes, ref, t = [], [], 0.0
-        melody, inverted = rng.random() < .4, rng.random() < .4
+        melody, inverted, odd = rng.random() < .4, rng.random() < .4, rng.random() < .15      # (odd: chords of a beat and a half too)
         for _ in range(12):
             q = QUALITIES[int(rng.choice(len(QUALITIES), p=RANDOM_P))]
-            root, d = int(rng.integers(12)), float(rng.choice([1, 1, 1.5, 2, 2]))
+            root, d = int(rng.integers(12)), float(rng.choice([1, 1, 1.5, 2, 2] if odd else [1, 1, 2, 2, 2]))
             no5 = len(q) >= 5 and rng.random() < .35
             low = int(rng.choice(q[1:])) if inverted and rng.random() < .6 else 0
             for i in q:
@@ -216,7 +216,7 @@ def chords(notes, g, model, w):
 
 
 START = dict(size1=.5, size2=.5, rare1=1.0, rare2=1.0, plain1=.3, plain2=.3, bass1=1.0, bass2=1.0, cost=6.0, half=0.0, off=0.0)
-FLOOR = dict(root=.90, triad=.875, full=.79, bass=.93, change=.945)     # the reader before this one, on the same random chords: not to fall below
+FLOOR = dict(root=.896, triad=.892, full=.786, bass=.925, change=.935)     # the reader before this one, on the same random chords: not to fall below
 POOL = {}
 
 
