@@ -14,8 +14,8 @@ constexpr double kWhole = 1.0;  // ... and for a whole chord,
 constexpr double kMost = 2.0;   // whose other beats count as this many at most
 // How far a line is trusted (bassTrust): fully where it starts this share of the chords on their root beyond chance; before any chord says
 // otherwise, as if kUsual of them had agreed this well.
-constexpr double kFull = 0.5;
-constexpr double kExpected = 0.3;
+constexpr double kFull = 0.3;
+constexpr double kExpected = 0.2;
 constexpr double kUsual = 3.0;
 } // namespace bassModel
 } // namespace polyphonic
