@@ -218,6 +218,16 @@ void PianoRollComponent::selectLines(const Note* only)
     if (isLine(target))
       for (auto& note : target.project->getNotes())
         note.setSelected(&note == only);
+  refreshLineHandles();
+}
+
+// The active vocal track's handles and play button sit on its selected notes: left where they were, they would take the next click.
+void PianoRollComponent::refreshLineHandles()
+{
+  if (isPolyphonicActive())
+    return;
+  updatePitchToolHandlesFromSelection();
+  updatePreviewButtonBounds();
 }
 
 void PianoRollComponent::polyMouseDown(float worldX, float worldY, const juce::ModifierKeys& mods)
@@ -438,6 +448,7 @@ void PianoRollComponent::polyMouseUp()
       }
     commitTrackEdits(std::move(edits), trackGestureTargets, "Move Notes");
     closePolyStep();
+    refreshLineHandles();
     if (!moved && !polyGrabbedAdditive)
     {
       clearOtherPolySelections(polyGrabbed); // a click takes the one note

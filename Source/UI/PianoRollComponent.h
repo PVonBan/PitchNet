@@ -799,6 +799,7 @@ private:
   bool anyPolyTrackSelection() const;
   Note* lineAt(float worldX, float worldY, Project** owner) const;
   void selectLines(const Note* only);
+  void refreshLineHandles();
   std::uint16_t retuneChordIn(Project& owner, double zero, double startSeconds, double endSeconds, const polyphonic::Chord& to, int& moved,
                               PolyphonicNoteLayer::Edits& after);
   std::optional<float> trackGestureSnap; // the pitch of the note held, for the drag's snapping
