@@ -48,7 +48,7 @@ def pack(lib):
     return out, idx
 
 
-LATE = dict(guitar=.017, urmp=0., musicnet=None)     # s: the annotated starts come this much after the attack (against the onsets of the recorded
+LATE = dict(guitar=.017, urmp=.012, musicnet=None)     # s: the annotated starts come this much after the attack (against the onsets of the recorded
                                                          # single notes); None: too loose to learn starts from, the notes only
 
 
@@ -332,6 +332,7 @@ class Material(torch.utils.data.IterableDataset):
 
         def chords(fam, kinds, lo=36, hi=88):
             inst = pick(self.fam[fam])
+            if rng.random() < .2: hi = 106                    # (up to the last octave: until 2027-01-02 nothing above E6 was ever played here)
             r = self.midis[inst]
             lo, hi = max(lo, r.min() - 2), min(hi, r.max() + 2)
             t, notes = float(U(-.5, .5)), []
@@ -365,15 +366,15 @@ class Material(torch.utils.data.IterableDataset):
             if rng.random() < .15:
                 parts.append((*chords(pick(poly), kinds), float(U(-10, 0))))
         elif r < .62 - self.more_band:
-            parts.append((*melody(pick(solo + ['bass'] * 3), 28, 92), 0.))
+            parts.append((*melody(pick(solo + ['bass'] * 3), 28, 108), 0.))
         elif r < .82:                                        # a band
             parts.append((*chords(pick(poly), ['triad', 'seventh', 'extended', 'octaves']), 0.))
             if rng.random() < .8: parts.append((*melody('bass', 26, 52, .15), float(U(-4, 6))))
-            if rng.random() < .5: parts.append((*melody(pick(solo), 52, 92), float(U(-6, 6))))
+            if rng.random() < .5: parts.append((*melody(pick(solo), 52, 106), float(U(-6, 6))))
             if rng.random() < .3: sung = [1]
         elif r < .87:                                        # several single-line instruments
             for _ in range(int(rng.integers(2, 5))):
-                parts.append((*melody(pick(solo), 36, 90, .2), float(U(-6, 0))))
+                parts.append((*melody(pick(solo), 36, 106, .2), float(U(-6, 0))))
         else:
             sung = [1] * int(rng.choice([1, 2, 3, 3, 4]))
         note = np.zeros((int(n / HOP) + 4, 88), np.float32)
@@ -442,7 +443,7 @@ class Material(torch.utils.data.IterableDataset):
         group = [self.kinds[kind][int(rng.integers(len(self.kinds[kind])))]]
         if kind == 'urmp' and rng.random() < .6:
             whole = self.pieces[group[0]['piece']]; group = [whole[i] for i in rng.permutation(len(whole))[:int(rng.integers(1, len(whole) + 1))]]
-        shift = float(rng.uniform(-4, 3)) if rng.random() < .6 else float(rng.normal(0, .1))
+        shift = float(rng.uniform(-4, 7 if rng.random() < .3 else 3)) if rng.random() < .6 else float(rng.normal(0, .1))
         ratio = 2 ** (shift / 12)
         need = int(n * ratio) + 4
         a = int(rng.integers(0, max(1, min(c['n'] for c in group) - need)))
@@ -474,7 +475,7 @@ class Material(torch.utils.data.IterableDataset):
                 onset[max(0, f0):f0 + 2, k] = 1
         x /= np.sqrt(np.mean(x ** 2)) + 1e-6
         if rng.random() < .25:                                      # a bass or a melody with it
-            fam, lo, hi = [('bass', 26, 50), ('reed', 60, 88), ('flute', 64, 92), ('strings', 60, 90)][int(rng.integers(4))]
+            fam, lo, hi = [('bass', 26, 50), ('reed', 60, 88), ('flute', 64, 104), ('strings', 60, 90)][int(rng.integers(4))]
             inst = self.fam[fam][int(rng.integers(len(self.fam[fam])))]
             r = self.midis[inst]
             y, ev = self.part(rng, inst, [(m + shift * 0, t, d, float(rng.normal(0, 2))) for m, t, d in
