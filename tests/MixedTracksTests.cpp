@@ -65,7 +65,7 @@ struct Rig
         voice.addNote(Note(70, 110, 76));
         for (auto& n : voice.getNotes()) { n.setSrcStartFrame(n.getStartFrame()); n.setSrcEndFrame(n.getEndFrame()); }
         Project &first = chordsFirst ? chords : voice, &second = chordsFirst ? voice : chords;
-        roll.setSize(1200, 800);
+        roll.setSize(1200, 2200); // (from C3 up in view)
         roll.setProject(&first);
         roll.setUndoManager(&history);
         roll.setTrackViewMode(true);
