@@ -34,7 +34,10 @@ constexpr double kSilentShare = 0.02;    // a slice this far below the take's ty
 constexpr double kNoneSingle = 0.83;     // no chord, for a slice with one pitch class, in chord changes: a passing melody
                                          // note continues a chord, a lone line has none
 
-constexpr double kUnsure = 1.0;           // a chord whose best rival is this close is marked as doubtful
+// A reading is doubtful where the notes speak weakly for it and another chord comes close (chord_doubt.py): about one chord in
+// ten of real guitar playing, half of them wrong, against one in eleven of the others.
+constexpr double kDoubtMargin = 0.46;    // what the margin counts against the fit
+constexpr double kDoubtBelow = 4.35;
 constexpr double kFreeCost = 1.6;         // a change without a beat grid, against one on it
 
 std::uint16_t mask(std::initializer_list<int> intervals)
@@ -588,7 +591,7 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const C
         span.name = chordName(span.chord, flats);
         span.margin = run.margin;
         span.fit = run.fit;
-        span.unsure = run.margin < kUnsure;
+        span.unsure = run.fit + kDoubtMargin * run.margin < kDoubtBelow;
         spans.push_back(std::move(span));
     }
 
@@ -633,7 +636,7 @@ std::vector<ChordSpan> chordsOver(const std::vector<ChordNote>& notes, const std
         if (totalOf(slices[s]) > kSilentShare * typical && stretch.present >= 2)
         {
             span.chord = nameStretch(stretch, &span.margin, &span.fit);
-            span.unsure = span.margin < kUnsure;
+            span.unsure = span.fit + kDoubtMargin * span.margin < kDoubtBelow;
             span.name = chordName(span.chord, flats);
         }
         out.push_back(std::move(span));

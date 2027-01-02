@@ -201,11 +201,25 @@ int main()
         print("grid", spans);
         const std::vector<std::string> expected = {"C", "Am", "F", "G7", "C", "Am", "F", "G7"};
         CHECK(names(spans) == expected);
+        for (const auto& s : spans)
+            CHECK(!s.unsure); // plainly played
         for (size_t i = 0; i < spans.size(); ++i)
         {
             CHECK(std::abs(spans[i].startSeconds - (origin + static_cast<double>(i) * bar)) < 1.0e-9);
             CHECK(std::abs(spans[i].endSeconds - (origin + static_cast<double>(i + 1) * bar)) < 1.0e-9);
         }
+    }
+
+    // ---- 1b. notes that make no chord are read with a doubt ----
+    {
+        std::vector<ChordNote> notes;
+        addChord(notes, {48, 49, 54, 59}, 0.0, 2.0);
+        polyphonic::ChordOptions options;
+        options.beatSeconds = 0.5;
+        const auto spans = polyphonic::detectChords(notes, options);
+        print("doubtful", spans);
+        for (const auto& s : spans)
+            CHECK(s.unsure);
     }
 
     // ---- 2. free time: changes follow the onsets ----
