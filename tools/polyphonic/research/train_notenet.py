@@ -67,12 +67,13 @@ def pack_real(sets, lib):
             g = math.gcd(SR, sr); x = resample_poly(x if x.ndim == 1 else x.mean(1), SR // g, sr // g)
             (x / (np.abs(x).max() + 1e-9) * 32000).astype(np.int16).tofile(f)
             items.append(dict(name=name, kind=kind, piece=piece, at=pos, n=len(x), notes=[[round(float(v), 4) for v in n[:3]] for n in notes])); pos += len(x)
+        right = json.load(open(f'{sets}/guitarset_strokes.json')) if os.path.exists(f'{sets}/guitarset_strokes.json') else {}
         for p in sorted(glob.glob(f'{sets}/guitarset_hex/**/*.parquet', recursive=True)):
             for b in pq.ParquetFile(p).iter_batches(4, columns=['track_id', 'audio_mono_mic', 'audio_mono_pickup_mix', 'notes']):
                 for t in b.to_pylist():
                     if gs.split_of(t['track_id']) != 'tune': continue
                     for which in ('audio_mono_mic', 'audio_mono_pickup_mix'):
-                        put(*sf.read(io.BytesIO(t[which]['bytes'])), t['track_id'], 'guitar', [(n['onset_s'], n['offset_s'], n['midi']) for n in t['notes']])
+                        put(*sf.read(io.BytesIO(t[which]['bytes'])), t['track_id'], 'guitar', right.get(t['track_id']) or [(n['onset_s'], n['offset_s'], n['midi']) for n in t['notes']])
         for t in er.urmp(sets):
             if not t['held']: put(*sf.read(t['wav']), t['name'], 'urmp mix' if t['name'].endswith('mix') else 'urmp', t['notes'], t['name'].rsplit('-', 1)[0])
         for c in sorted(glob.glob(f'{sets}/musicnet/data/train/*.csv')):

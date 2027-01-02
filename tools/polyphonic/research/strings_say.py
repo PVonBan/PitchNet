@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np, mir_eval, pyarrow.parquet as pq, soundfile as sf
 from scipy.signal import butter, sosfiltfilt
 import evaluate_guitarset as gs
-p = argparse.ArgumentParser(); p.add_argument('--hex', required=True); p.add_argument('--data', required=True); p.add_argument('--work', required=True); p.add_argument('--split', default='tune'); a = p.parse_args()
+a = None
 OPEN = [40, 45, 50, 55, 59, 64]; hz = lambda m: 440 * 2 ** ((np.asarray(m) - 69) / 12)
 
 
@@ -44,10 +44,11 @@ def one(job):
 
 
 if __name__ == '__main__':
+    p = argparse.ArgumentParser(); p.add_argument('--hex', required=True); p.add_argument('--data', required=True); p.add_argument('--work', required=True); p.add_argument('--split', default='tune'); a = p.parse_args()
     S = collections.defaultdict(list)
     for f in sorted(glob.glob(a.hex + '/**/*.parquet', recursive=True)):
         rows = [(r['track_id'], r['audio_hex_debleeded']['bytes'], r['notes']) for b in pq.ParquetFile(f).iter_batches(8, columns=['track_id', 'audio_hex_debleeded', 'notes']) for r in b.to_pylist() if gs.split_of(r['track_id']) == a.split and r['track_id'].endswith('comp')]
-        with Pool(20) as pool:
+        with Pool(20, initializer=globals().__setitem__, initargs=('a', a)) as pool:
             for _, o in pool.imap_unordered(one, rows):
                 for g, v in o: S[g].append(v)
     for g, v in sorted(S.items()): v = np.array(v); print(f'{g:52s} {len(v):6d}  rises dB (10, 25, 50, 75, 90 %)', ' '.join(f'{x:5.1f}' for x in np.percentile(v, [10, 25, 50, 75, 90])), ' over 3 / 6 / 10 dB:', ' '.join(f'{100 * (v > x).mean():4.0f}' for x in (3, 6, 10)))

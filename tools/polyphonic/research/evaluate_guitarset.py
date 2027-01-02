@@ -65,6 +65,9 @@ def split_of(name):
     return [['tune', 'song'], ['player', 'both']][player in ('04', '05')][song == '3']
 
 
+STROKES = {}          # true_strokes.py's notes, where they are asked for
+
+
 def annotations(data, name):
     d = json.load(open(next(Path(data, 'annotation').rglob(name + '.jams'))))
     notes, chords, beats = [], [], []
@@ -77,6 +80,7 @@ def annotations(data, name):
             chords.append([(r['time'], r['time'] + r['duration'], r['value']) for r in rows])
         elif a['namespace'] == 'beat_position':
             beats = [(r['time'], r['value']['position'], r['value']['num_beats']) for r in rows]
+    if STROKES: notes = [tuple(n) for n in STROKES[name]]
     return sorted(notes), chords, beats
 
 
@@ -319,6 +323,8 @@ if __name__ == '__main__':
     p.add_argument('--show', action='store_true')
     p.add_argument('--notes', action='store_true', help='score the notes too')
     p.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) - 2))
+    p.add_argument('--strokes', help="true_strokes.py's file: score the notes against it")
     a = p.parse_args()
+    if a.strokes: STROKES.update(json.load(open(a.strokes)))
     Path(a.work).mkdir(parents=True, exist_ok=True)
     (detect if a.what == 'detect' else score)(a)
