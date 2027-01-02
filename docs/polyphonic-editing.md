@@ -947,9 +947,11 @@ beside it can be stretched over. Right-click the lane and choose Detect Chords A
 to the detected chords. With a host chord track there is no split or merge:
 that segmentation is the host's.
 
-**Several chord tracks** (`Source/UI/PianoRollPolyTracks.cpp`). Clips of ticked tracks are edited with the active one when all are
-polyphonic: a chord changed with its notes, dragging (the pitch), the arrows, box selection, Delete, the toolbar and the macros reach all
-of them, as one undo step. Dragging sideways and stretching move the take of the note held only.
+**Several tracks, of chords and voices** (`Source/UI/PianoRollPolyTracks.cpp`). Clips of ticked tracks are edited with the active one,
+whichever kind each is: dragging, the arrows, box selection, Select All, leveling and the time grid reach all of them, as one undo step. A
+chord note dragged sideways takes the other chord tracks' selected notes along in time (vocal notes only in pitch; stretching, the take of
+the note held only). Between chord tracks also a chord changed with its notes, Delete, the toolbar and the pitch macro; between vocal ones
+the pitch macro, Others follow and Match to lead.
 
 **Changing a chord retunes the notes.** Click a chord's name, type another
 in place (the chord's own box, outlined while it is edited) and press Return

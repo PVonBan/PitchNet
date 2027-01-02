@@ -1824,6 +1824,61 @@ int main()
         }
     }
 
+    // ---- 21f. each note of a line keeps its own level, though the tone that stays put suits some better than others ----
+    {
+        const int line[] = { 57, 59, 61, 62, 61, 57 };
+        const double each = 0.7, length = 0.6;
+        std::vector<float> x(static_cast<size_t>(4.6 * kRate), 0.0f);
+        auto loud = [](double f) { double g = 0.02; for (const double c : { 700.0, 1220.0, 2600.0 }) g += 1.0 / (1.0 + std::pow((f - c) / 90.0, 2.0)); return g; };
+        for (int k = 0; k < 6; ++k)
+            for (int h = 1; h * midiToHz(line[k]) < 6000.0; ++h)
+                for (int i = 0; i < static_cast<int>(length * kRate); ++i)
+                {
+                    const double t = static_cast<double>(i) / kRate, f = h * midiToHz(line[k]), env = std::min({ 1.0, t / 0.01, (length - t) / 0.03 });
+                    x[static_cast<size_t>((0.2 + k * each) * kRate) + static_cast<size_t>(i)] += static_cast<float>(0.15 / h * loud(f) * env * std::sin(2 * kPi * f * t + 0.37 * h * h));
+                }
+        polyphonic::NoteEvidence ev;
+        for (int t = 0; t * 256.0 / 22050.0 < 4.6; ++t)
+        {
+            const double sec = t * 256.0 / 22050.0, in = std::fmod(sec - 0.2 + each, each);
+            const int k = static_cast<int>(std::floor((sec - 0.2) / each));
+            ev.frameTimes.push_back(static_cast<float>(sec));
+            for (int key = 0; key < 88; ++key)
+            {
+                const bool on = sec >= 0.2 && k < 6 && in < length && line[std::clamp(k, 0, 5)] == key + 21;
+                ev.note.push_back(on ? 0.95f : 0.02f);
+                ev.onset.push_back(on && in < 0.015 ? 0.9f : 0.02f);
+            }
+        }
+        auto pm = params;
+        pm.detectionMode = polyphonic::DetectionMode::Learned;
+        const auto A = polyphonic::analyze(x.data(), static_cast<int>(x.size()), pm, &ev);
+        auto level = [&](const std::vector<float>& y, int k) {
+            double sum = 0.0;
+            for (int i = static_cast<int>((0.25 + k * each) * kRate); i < static_cast<int>((0.75 + k * each) * kRate); ++i)
+                sum += static_cast<double>(y[static_cast<size_t>(i)]) * y[static_cast<size_t>(i)];
+            return 10.0 * std::log10(sum + 1e-12);
+        };
+        for (const int whole : { 3, 0 })
+            for (const float by : { -12.0f, -5.0f, 3.0f, 12.0f })
+            {
+                auto B = A;
+                B.params.wholeNotes = whole;
+                if (whole == 0) { B.params.wholeRun = 1000; B.params.wholeRise = 0.0; }
+                std::map<int, polyphonic::NoteEdit> e;
+                for (int i = 0; i < static_cast<int>(A.notes.size()); ++i)
+                    if (A.notes[static_cast<size_t>(i)].active)
+                        e[i].semitones = by;
+                CHECK(e.size() == 6);
+                const auto y = polyphonic::render(B, { x }, e)[0];
+                double worst = 0.0;
+                for (int k = 0; k < 6; ++k)
+                    worst = std::max(worst, std::fabs(level(y, k) - level(x, k)));
+                std::printf("level, %s, %+.0f st: each note within %.2f dB of what it was\n", whole ? "as one sound" : "note by note", by, worst);
+                CHECK(worst < 1.5);
+            }
+    }
+
     // ---- 22. note assignment: restore() takes any active set and rescaled pitches (the
     //          editor's Note Assignment Mode). Notes keep their order, a deactivated note
     //          gets no masks and stays in the recording, a note moved to its octave gets

@@ -478,6 +478,13 @@ if(EXISTS "${EMBED_NOTICES_FILE}")
 endif()
 juce_add_binary_data(BinaryData SOURCES ${BINARY_DATA_FILES})
 
+# GCC 11's link-time optimiser crashes on this project (Ubuntu 22.04: an internal compiler error in JUCE's Slider): it goes without.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 12)
+    set(PITCHNET_LTO "")
+else()
+    set(PITCHNET_LTO juce::juce_recommended_lto_flags)
+endif()
+
 target_link_libraries(pitchnet_core PUBLIC
     BinaryData
     juce::juce_gui_basics
@@ -488,7 +495,7 @@ target_link_libraries(pitchnet_core PUBLIC
     juce::juce_audio_utils
     juce::juce_dsp
     juce::juce_recommended_config_flags
-    juce::juce_recommended_lto_flags)
+    ${PITCHNET_LTO})
 
 target_link_libraries(pitchnet_ui PUBLIC
     pitchnet_core
@@ -500,7 +507,7 @@ target_link_libraries(pitchnet_ui PUBLIC
     juce::juce_audio_utils
     juce::juce_dsp
     juce::juce_recommended_config_flags
-    juce::juce_recommended_lto_flags)
+    ${PITCHNET_LTO})
 
 # Enable fast-math for release builds on non-MSVC compilers, but not its
 # assumption that no NaN or infinity ever turns up: with it every std::isfinite
@@ -522,7 +529,7 @@ target_link_libraries(PitchNet PRIVATE
     juce::juce_audio_utils
     juce::juce_dsp
     juce::juce_recommended_config_flags
-    juce::juce_recommended_lto_flags
+    ${PITCHNET_LTO}
     juce::juce_recommended_warning_flags)
 
 target_link_libraries(PitchNetPlugin PRIVATE
@@ -538,7 +545,7 @@ target_link_libraries(PitchNetPlugin PRIVATE
     juce::juce_audio_plugin_client
     juce::juce_dsp
     juce::juce_recommended_config_flags
-    juce::juce_recommended_lto_flags
+    ${PITCHNET_LTO}
     juce::juce_recommended_warning_flags)
 
 if(PITCHNET_ASIO_ENABLED)

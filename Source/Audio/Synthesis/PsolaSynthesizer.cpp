@@ -516,7 +516,7 @@ void restoreBreathPass(std::vector<float> &output, const PsolaSynthesizer::Reque
   };
   // Mean power in the middle of the spaces, over bands of a third of an octave:
   // a single space is too noisy to go by.
-  constexpr int kBands = 18;
+  static constexpr int kBands = 18; // (static: MSVC takes no captured constant as an array size)
   auto edge = [&](int b) { return kFromHz * std::pow(top / kFromHz, static_cast<double>(b) / kBands); };
   auto floorOf = [&](const std::vector<float> &x, double f, double *power) {
     double sum[kBands] = {}; int count[kBands] = {};
@@ -630,7 +630,7 @@ void matchTreble(std::vector<float> &output,
   if (request.sampleRate <= 0 || numOutSamples <= 0)
     return;
   constexpr int kOrder = 10, kSize = 1 << kOrder, kStep = kSize / 4;
-  constexpr int kBands = 6;
+  static constexpr int kBands = 6;
   constexpr double kEdges[kBands + 1] = {2000, 3000, 4500, 7000, 10000, 14000, 18000};
   juce::dsp::FFT fft(kOrder);
   std::vector<float> window(kSize);
