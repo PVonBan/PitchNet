@@ -72,6 +72,7 @@ struct ChordSpan
     std::string name; // "C", "F#m7", "Bb/D"; empty for no chord
     bool unsure = false;   // read from the notes, but another root or another third explains them nearly as well
     double margin = 0.0;   // by how much the other one explains them worse
+    double fit = 0.0;      // how well this one explains them (log chances against any notes at all)
 
     bool operator==(const ChordSpan& o) const
     {

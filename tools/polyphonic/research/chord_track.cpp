@@ -1,7 +1,7 @@
 // The chord track of many note lists in one go, as the editor reads them (PolyChords.h): the detector's or the true notes.
 //   g++ -O2 -std=c++17 chord_track.cpp ../../../Source/Audio/Polyphonic/Poly*.cpp -lpthread -o chord_track
 //   chord_track JOBS      each line of JOBS: NOTES OUT BEAT_SECONDS GRID_ORIGIN   (BEAT_SECONDS 0: free time; -1: the tempo found)
-// NOTES: lines "start end midi level" (seconds, level: the note's constant one). OUT: lines "start end root bass intervals margin name".
+// NOTES: lines "start end midi level" (seconds, level: the note's constant one). OUT: lines "start end root bass intervals margin fit name".
 #include "../../../Source/Audio/Polyphonic/PolyChords.h"
 #include "../../../Source/Audio/Polyphonic/PolyTempo.h"
 #include <algorithm>
@@ -45,6 +45,6 @@ int main(int argc, char** argv)
         std::ofstream out(outPath);
         out.precision(9);
         for (const auto& s : detectChords(notes, o))
-            out << s.startSeconds << ' ' << s.endSeconds << ' ' << s.chord.root << ' ' << s.chord.bass << ' ' << s.chord.intervals << ' ' << s.margin << ' ' << s.name << '\n';
+            out << s.startSeconds << ' ' << s.endSeconds << ' ' << s.chord.root << ' ' << s.chord.bass << ' ' << s.chord.intervals << ' ' << s.margin << ' ' << s.fit << ' ' << s.name << '\n';
     }
 }

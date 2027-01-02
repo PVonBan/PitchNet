@@ -368,7 +368,7 @@ void scoreChords(const Stretch& stretch, bool whole, double* out)
 }
 
 /** The chord a whole stretch plays; `margin`: how much worse the best chord on another root, or with another third, explains it. */
-Chord nameStretch(const Stretch& stretch, double* margin = nullptr)
+Chord nameStretch(const Stretch& stretch, double* margin = nullptr, double* fit = nullptr)
 {
     Chord chord;
     if (stretch.bass < 0)
@@ -397,6 +397,8 @@ Chord nameStretch(const Stretch& stretch, double* margin = nullptr)
         }
         *margin = score[best] - other;
     }
+    if (fit != nullptr)
+        *fit = score[best];
     return chord;
 }
 
@@ -542,7 +544,7 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const C
     }
 
     // ---- then each stretch read whole ----
-    struct Run { size_t from, to; Chord chord; double margin = 0.0; };
+    struct Run { size_t from, to; Chord chord; double margin = 0.0, fit = 0.0; };
     std::vector<Run> runs;
     for (size_t t = 0; t < T;)
     {
@@ -552,13 +554,13 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const C
         if (path[t] != none)
         {
             Run run{t, u, {}};
-            run.chord = nameStretch(readStretch(slices, t, u), &run.margin);
+            run.chord = nameStretch(readStretch(slices, t, u), &run.margin, &run.fit);
             if (!runs.empty() && runs.back().to == t && runs.back().chord.root == run.chord.root
                 && runs.back().chord.intervals == run.chord.intervals)
             {
                 // the same chord twice is one chord
                 run.from = runs.back().from;
-                run.chord = nameStretch(readStretch(slices, run.from, u), &run.margin);
+                run.chord = nameStretch(readStretch(slices, run.from, u), &run.margin, &run.fit);
                 runs.pop_back();
             }
             if (!run.chord.isNone())
@@ -585,6 +587,7 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const C
         span.endSeconds = std::min(span.endSeconds, last);
         span.name = chordName(span.chord, flats);
         span.margin = run.margin;
+        span.fit = run.fit;
         span.unsure = run.margin < kUnsure;
         spans.push_back(std::move(span));
     }
@@ -629,7 +632,7 @@ std::vector<ChordSpan> chordsOver(const std::vector<ChordNote>& notes, const std
         const auto stretch = readStretch(slices, s, s + 1);
         if (totalOf(slices[s]) > kSilentShare * typical && stretch.present >= 2)
         {
-            span.chord = nameStretch(stretch, &span.margin);
+            span.chord = nameStretch(stretch, &span.margin, &span.fit);
             span.unsure = span.margin < kUnsure;
             span.name = chordName(span.chord, flats);
         }
