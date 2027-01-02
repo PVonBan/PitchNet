@@ -13,6 +13,7 @@ import evaluate_guitarset as gs
 NAMES = ['cut', 'onset at its key', 'onset at any key', 'evidence before', 'evidence after', 'lowest evidence', 'its partials rise', 'most rise', 'share rising', 'all rises', 'treble rises',
          'others rise', 'sounding with it', 'starting with it', 'onsets of the others', 'since it started', 'till it ends', 'midi', 'level', 'rise later']
 hz = lambda m: 440 * 2 ** ((np.asarray(m) - 69) / 12)
+WEIGHT = dict(tune=1, mix=1)
 LOW = .06                  # an onset the network gives at least this is a place to look at
 NEAR = .07                 # a note of the key this soon after the last one: a stroke into what rings
 
@@ -123,7 +124,7 @@ if __name__ == '__main__':
     def fit(rows, leave=()):
         cols = [i for i in range(len(NAMES)) if i not in leave]
         X = np.concatenate([D[i][1] for i in rows])[:, cols]; y = np.concatenate([Y[i] for i in rows])
-        m = HistGradientBoostingClassifier(max_iter=100, learning_rate=.08, max_leaf_nodes=10, min_samples_leaf=60, l2_regularization=2, early_stopping=False, random_state=0).fit(X, y)
+        m = HistGradientBoostingClassifier(max_iter=100, learning_rate=.08, max_leaf_nodes=10, min_samples_leaf=60, l2_regularization=2, early_stopping=False, random_state=0).fit(X, y, sample_weight=np.concatenate([np.full(len(Y[i]), WEIGHT[takes[i][3]]) for i in rows]))
         return (lambda x: m.predict_proba(x[:, cols])[:, 1] if len(x) else np.zeros(0)), m
 
     def judge(rows, P, bar):
@@ -146,7 +147,7 @@ if __name__ == '__main__':
             for i in mix:
                 if INSTS[takes[i][0]] & set(g): Q.setdefault(i, []).append(f(D[i][1]))
         P.update({i: np.mean(q, 0) for i, q in Q.items()})
-        for bar in (.35, .4, .45, .5, .55): print(f'{name}, bar {bar}: tune', judge(tune, P, bar), '| unheard', judge(mix, P, bar), *(('| held', judge(held, P, bar)) if show else ()), flush=True)
+        for bar in (.2, .25, .3, .35, .4, .45): print(f'{name}, bar {bar}: tune', judge(tune, P, bar), '| unheard', judge(mix, P, bar), *(('| held', judge(held, P, bar)) if show else ()), flush=True)
         return m, P
     if a.why:
         # the strokes reported that nobody annotated: what was annotated around them?
@@ -176,5 +177,9 @@ if __name__ == '__main__':
                     rows.append((x[1], x[6], x[15]))
             print(what, n['all']); [print(f'   {100 * v / n["all"]:5.1f} %  {k}') for k, v in n.items() if k != 'all']; print('   medians: onset, rise, seconds since it started', np.round(np.median(rows, 0), 2))
         raise SystemExit
-    study('with the recording')
-    study("the network's evidence only", [6, 7, 8, 9, 10, 11, 19])
+    for w in (1, 3):
+        WEIGHT['mix'] = w; study(f'mixtures counted {w} times')
+    WEIGHT['mix'] = 3
+    for i in range(len(D)):                      # only strokes taken back, none put in
+        keep = [q for q, c in enumerate(D[i][0]) if c[2]]; D[i] = ([D[i][0][q] for q in keep], D[i][1][keep]); Y[i] = Y[i][keep]
+    study('only taken back')
