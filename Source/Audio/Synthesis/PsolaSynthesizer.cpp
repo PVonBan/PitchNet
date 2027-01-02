@@ -238,7 +238,6 @@ bool matchHarmonicsPass(std::vector<float> &output,
                         int numOutSamples, bool neural, int order, bool lowVoices) {
   constexpr double kTopHz = 5000.0, kLimitDb = 12.0;
   constexpr double kLongWindowBelowHz = 110.0; // lower pitches need the longer window to resolve
-  static const double effort = [] { const char *e = std::getenv("PN_EFFORT"); return e ? std::atof(e) : 0.0; }();
   const int size = 1 << order, step = size / 8, half = size / 2;
   juce::dsp::FFT fft(order);
   std::vector<float> window(static_cast<size_t>(size));
@@ -567,7 +566,7 @@ void restoreBreathPass(std::vector<float> &output, const PsolaSynthesizer::Reque
       slowHave[b] = first ? have[b] : keep * slowHave[b] + (1.0 - keep) * have[b];
       slowWant[b] = first ? want[b] : keep * slowWant[b] + (1.0 - keep) * want[b];
       raise[b] = slowHave[b] > 0.0 && slowWant[b] > 0.0
-                     ? amount * std::clamp(10.0 * std::log10(slowWant[b] / slowHave[b]) + (st > 0.0 ? kAimDb : -kAimDb) - effort * std::clamp(st, -7.0, 7.0), st > 0.0 && effort == 0.0 ? 0.0 : -kMostCutDb, st > 0.0 || effort > 0.0 ? kMostDb : 0.0)
+                     ? amount * std::clamp(10.0 * std::log10(slowWant[b] / slowHave[b]) + (st > 0.0 ? kAimDb : -kAimDb), st > 0.0 ? 0.0 : -kMostCutDb, st > 0.0 ? kMostDb : 0.0)
                      : 0.0;
     }
     any = true;
