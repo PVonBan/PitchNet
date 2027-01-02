@@ -97,7 +97,7 @@ struct Params
 
     // ---- relevance landscape ----
     float f0Min = 30.0f;
-    float f0Max = 2200.0f;
+    float f0Max = 4300.0f;             // above C8, the last key
     int numHarmonicsRelevance = 16;
     float alpha = 27.0f;
     float beta = 320.0f;
