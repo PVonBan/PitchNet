@@ -125,6 +125,32 @@ void secondLookAt(const Context& ctx, const NoteEvidence& ev, std::vector<Candid
         }
     };
     sort(sure, true);
+    // A start taken back inside a note that sounds on was no new stroke: what it began is the rest of that note, not a hole in it.
+    std::stable_sort(out.begin(), out.end(), [](const Candidate& a, const Candidate& b) { return a.start < b.start; });
+    std::vector<Candidate> apart;
+    for (auto& c : out)
+    {
+        Candidate* held = nullptr;
+        for (auto& n : in)
+            if (!c.f0.empty() && !n.f0.empty() && n.start < c.start && c.start - n.end <= 3 && c.end > n.end && std::fabs(n.midi() - c.midi()) < 0.7f)
+                held = &n;
+        const bool struckLater = std::any_of(in.begin(), in.end(), [&](const Candidate& n) { return n.start >= c.start && n.start <= c.end && !n.f0.empty() && std::fabs(n.midi() - c.midi()) < 0.7f; });
+        if (held == nullptr || struckLater)
+        {
+            apart.push_back(std::move(c));
+            continue;
+        }
+        for (int t = held->end + 1; t <= c.end; ++t)
+        {
+            const auto i = static_cast<size_t>(std::clamp(t - c.start, 0, c.length() - 1));
+            held->f0.push_back(c.f0[std::min(i, c.f0.size() - 1)]);
+            held->cents.push_back(c.cents[std::min(i, c.cents.size() - 1)]);
+            held->strength.push_back(c.strength[std::min(i, c.strength.size() - 1)]);
+        }
+        held->end = c.end;
+        held->energy += c.energy;
+    }
+    out = std::move(apart);
     sort(unsure, false);
     sure = std::move(in);
     unsure = std::move(out);

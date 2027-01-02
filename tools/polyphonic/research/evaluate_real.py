@@ -100,6 +100,11 @@ def score(t, e):
     got['right'] = len(k); R, E = {i for i, _ in k}, {j for _, j in k}
     for i, x in enumerate(r):
         o = int(x[2] // 6) * 6; got[f'there {o}'] += 1; got[f'hit {o}'] += i in R
+    def roll(n):
+        g = np.zeros((int(max(r[:, 1].max(), e[:, 1].max() if len(e) else 0) / .01) + 2, 128), bool)
+        for x in n: g[int(x[0] / .01):int(x[1] / .01) + 1, int(np.clip(round(x[2]), 0, 127))] = True
+        return g
+    A, B = roll(r), roll(e); got.update(**{'time both': int((A & B).sum()), 'time played': int(A.sum()), 'time reported': int(B.sum())})
     near = mir_eval.transcription.match_notes(r[:, :2], hz(r[:, 2]), e[:, :2], hz(e[:, 2]), onset_tolerance=.3, offset_ratio=None) if len(e) else []
     got['found anywhere'] = len(near); LATE[t['group']] += [1000 * (e[j, 0] - r[i, 0]) for i, j in near]
     for j in set(range(len(e))) - E:
@@ -119,10 +124,10 @@ if __name__ == '__main__':
         for g in (t['group'], 'all ' + t['set']): sums[('held ' if t['held'] else '') + g].update(score(t, e))
     res = {}
     old = json.load(open(Path(a.work, 'real-' + a.compare + '.json'))) if a.compare else {}
-    print(f"{'':30s} played  found  right     F1   any start | of those reported, extra")
+    print(f"{'':30s} played  found  right     F1   any start  sounding | of those reported, extra")
     for g, c in sorted(sums.items()):
         P, R = c['right'] / max(1, c['reported']), c['right'] / c['played']; F = 2 * c['right'] / (c['played'] + c['reported']); res[g] = dict(P=P, R=R, F=F)
-        print(f"{g:30s} {c['played']:6d}  {100 * R:5.1f}  {100 * P:5.1f}  {100 * F:5.1f}" + (f" ({100 * (F - old[g]['F']):+.1f})" if g in old else '') + f"   {100 * c['found anywhere'] / c['played']:5.1f} | " + '; '.join(f'{k[7:]} {100 * v / max(1, c["reported"]):.1f}' for k, v in c.most_common() if k.startswith('extra')))
+        print(f"{g:30s} {c['played']:6d}  {100 * R:5.1f}  {100 * P:5.1f}  {100 * F:5.1f}" + (f" ({100 * (F - old[g]['F']):+.1f})" if g in old else '') + f"   {100 * c['found anywhere'] / c['played']:5.1f}  {200 * c['time both'] / max(1, c['time played'] + c['time reported']):5.1f} | " + '; '.join(f'{k[7:]} {100 * v / max(1, c["reported"]):.1f}' for k, v in c.most_common() if k.startswith('extra')))
     if a.where:
         print('how late the starts are, ms (10, 25, 50, 75, 90 % of them)')
         for g, v in sorted(LATE.items()): print(f'{g:30s}', *(f'{x:5.0f}' for x in np.percentile(v, [10, 25, 50, 75, 90])))
