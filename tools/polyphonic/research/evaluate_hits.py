@@ -2,12 +2,12 @@
 
     python evaluate_hits.py KIT --cli hitcli [--count 40]
 
-KIT: Samples/mid of github.com/sfzinstruments/virtuosity_drums (CC0). Grooves of kick, snare with quiet ghost notes,
+KIT: a kit's folder, --which its layout (kit_of): virtuosity, drs, muldjord, rusty or swirly, the open kits of the Sticks plug-in. Grooves of kick, snare with quiet ghost notes,
 hi-hats or ride, crashes and tom fills, played by a hand (6 ms rms, its limbs 3 ms apart), over the kit's own ringing. Drums
 struck within 15 ms of each other are one hit. A hit no louder than what already rings in every band does not count either
 way. `quiet`: 20 dB or more under the groove's loudest.
 """
-import argparse, glob, subprocess, tempfile
+import argparse, glob, re, subprocess, tempfile
 import numpy as np, soundfile as sf
 FS = 44100
 
@@ -16,11 +16,34 @@ def start_of(x):
     d = np.abs(np.diff(x)); p = d[:int(.1 * FS)].max(); return int(np.argmax(d > .1 * p))
 
 
+def kit_of(root, which):
+    """The drums of a kit by file name, one microphone (or an overhead pair's left) each. All CC0 or CC BY 4.0; only read."""
+    F = [f for e in ('wav', 'flac') for f in glob.glob(f'{root}/**/*.{e}', recursive=True) if '_to_delete' not in f]
+    def G(pattern, loud=None):
+        out = [f for f in F if re.search(pattern, f)]
+        if loud is None or not out: return sorted(out)
+        level = lambda f: int((re.search(r'_vl(\d+)', f) or re.search(r'/(\d+)-', f) or [0, 0])[1]); v = sorted({level(f) for f in out}); a, b = v[int(loud[0] * (len(v) - 1))], v[int(loud[1] * (len(v) - 1))]
+        return sorted(f for f in out if a <= level(f) <= b)
+    hard, soft = (.5, 1), (.1, .35)
+    if which == 'virtuosity':
+        return dict(kick=G('/mid/kick/'), snare=G('/mid/snare/.*center_vl', hard), ghost=G('/mid/snare/.*center_vl', soft), closed=G('/mid/hh/.*closed'), half=G('/mid/hh/.*half'), open=G('/mid/hh/.*open'), ride=G('/mid/ride/'), crash=G('/mid/crash/'), tom=G('/mid/[hl]tom/'))
+    if which == 'drs':
+        q = lambda d, l=None: G(rf'/{d}/\d+-.*-OHL', l)
+        return dict(kick=q('Kdrum_with_contact'), snare=q('Snare', hard), ghost=q('Snare', soft), closed=q('Hihat_closed'), half=q('Hihat_semi_open'), open=q('Hihat_open'), ride=q('Ride_shank') or q('Ride.*'), crash=q('Crash_(left|right)_(shank|tip|whisker)'), tom=q('Tom[123]'))
+    if which == 'muldjord':
+        q = lambda d, l=None: G(rf'/{d}/\d+-.*-OHL', l)
+        return dict(kick=q('Kdrum[LR]'), snare=q('Snare', hard), ghost=q('Snare', soft), closed=q('HihatClosed'), half=q('HihatOpen', (0, .4)), open=q('HihatOpen', hard), ride=q('Ride[LR]'), crash=q('Crash[LR]'), tom=q('Tom[1234]'))
+    if which == 'rusty':
+        return dict(kick=G('/kick_24/kick/oh/'), snare=G('/snare_14/center/oh/', hard), ghost=G('/snare_14/center/oh/', soft), closed=G('/hihat_14/tc_s/oh/'), half=G('/hihat_14/(hc|h[12o]|qo?|ho)_s/oh/') or G('/hihat_14/[^/]*/oh/'), open=G('/hihat_14/o[^/]*/oh/') or G('/hihat_14/[^/]*/oh/'), ride=G('/ride[^/]*/.*oh/'), crash=G('/crash[^/]*/.*oh/'), tom=G(r'/tom_\d+/center/oh/'))
+    if which == 'swirly':                                       # a brush kit: much softer starts
+        q = lambda d, l=None: G(rf'/Samples/{d}/', l)
+        return dict(kick=q('kick') or q('.*kick'), snare=q('snare_main', hard), ghost=q('snare_main', soft), closed=q('hat_tight'), half=q('hat_half'), open=q('hat_open'), ride=q('ride'), crash=q('crash'), tom=q('.*tom[^/]*'))
+    raise SystemExit('which kit?')
+
+
 def main():
-    ap = argparse.ArgumentParser(description=__doc__); ap.add_argument('kit'); ap.add_argument('--cli', required=True); ap.add_argument('--count', type=int, default=40); ap.add_argument('--keep'); ap.add_argument('--least', type=float, default=0); ap.add_argument('--misses', action='store_true'); a = ap.parse_args()
-    G = lambda p: sorted(glob.glob(f'{a.kit}/{p}'))
-    drums = dict(kick=G('kick/*'), snare=[f for f in G('snare/*center_vl*') if int(f.split('_vl')[-1].split('.')[0]) > 20], ghost=[f for f in G('snare/*center_vl*') if 4 < int(f.split('_vl')[-1].split('.')[0]) < 13],
-                 closed=G('hh/*closed*'), half=G('hh/*half*'), open=G('hh/*open*'), ride=G('ride/*'), crash=G('crash/*'), tom=G('htom/*') + G('ltom/*'))
+    ap = argparse.ArgumentParser(description=__doc__); ap.add_argument('kit'); ap.add_argument('--cli', required=True); ap.add_argument('--count', type=int, default=40); ap.add_argument('--keep'); ap.add_argument('--least', type=float, default=0); ap.add_argument('--misses', action='store_true'); ap.add_argument('--which', default='virtuosity'); a = ap.parse_args()
+    drums = kit_of(a.kit, a.which)
     assert all(drums.values()), {k: len(v) for k, v in drums.items()}
     seen = {}
     tot = dict(tp=0, truth=0, det=0, quiet=0, quiet_tp=0); err = []; miss = {}
