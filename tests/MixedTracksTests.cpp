@@ -39,6 +39,9 @@ static void fill(Project& p, const std::vector<Played>& played, double seconds)
     p.setPolyphonicTake(makeRestoringTake(saved, audio.waveform.getNumSamples()));
 }
 
+// (a drag goes by whole pixels: a fiftieth of a semitone)
+static bool near_(float a, float b) { return std::abs(a - b) < 0.05f; }
+
 struct Rig
 {
     Project voice, chords;
@@ -163,18 +166,18 @@ static void together(bool chordsActive)
     r.drag(r.at(true, 0.5, 64), {}, shift);
     CHECK((lit(74) && lit(64)) || tell(__LINE__));
     r.drag(r.at(true, 0.5, 64), {0, -2 * h});
-    CHECK((r.chord(2) == 2.0f && r.sung(0) == 76.0f && r.sung(1) == 76.0f && r.chord(1) == 0.0f) || tell(__LINE__));
+    CHECK((near_(r.chord(2), 2.0f) && near_(r.sung(0), 76.0f) && near_(r.sung(1), 76.0f) && near_(r.chord(1), 0.0f)) || tell(__LINE__));
     r.back();
     r.drag(r.at(false, v, 74), {0, 3 * h});
-    CHECK((r.chord(2) == -3.0f && r.sung(0) == 71.0f && r.sung(1) == 76.0f && r.chord(1) == 0.0f) || tell(__LINE__));
+    CHECK((near_(r.chord(2), -3.0f) && near_(r.sung(0), 71.0f) && near_(r.sung(1), 76.0f) && near_(r.chord(1), 0.0f)) || tell(__LINE__));
     r.back();
 
     // a note outside the selection is moved alone
     r.drag(r.at(true, 0.5, 60), {0, -h});
-    CHECK((r.chord(1) == 1.0f && r.chord(2) == 0.0f && r.sung(0) == 74.0f) || tell(__LINE__));
+    CHECK((near_(r.chord(1), 1.0f) && near_(r.chord(2), 0.0f) && near_(r.sung(0), 74.0f)) || tell(__LINE__));
     r.back();
     r.drag(r.at(false, framesToSeconds(90), 76), {0, -h});
-    CHECK((r.sung(1) == 77.0f && r.chord(1) == 0.0f && r.sung(0) == 74.0f) || tell(__LINE__));
+    CHECK((near_(r.sung(1), 77.0f) && near_(r.chord(1), 0.0f) && near_(r.sung(0), 74.0f)) || tell(__LINE__));
     r.back();
 
     // a box takes what it covers, of both
