@@ -49,8 +49,8 @@ inline float following(float midi, float by, ScaleMode mode, int root, int refer
 {
     if (mode == ScaleMode::None || mode == ScaleMode::Chromatic || root < 0)
         return midi + by;
-    const float near = ScaleUtils::snapMidiToSemitone(midi, referenceHz);
-    return ScaleUtils::snapMidiToScale(near + by, mode, root, referenceHz) + midi - near;
+    const float close = ScaleUtils::snapMidiToSemitone(midi, referenceHz);
+    return ScaleUtils::snapMidiToScale(close + by, mode, root, referenceHz) + midi - close;
 }
 
 /** The nearest of `places` within `reach` of `at`; `at` itself when there is none. */

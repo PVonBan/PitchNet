@@ -147,9 +147,9 @@ void restoreBlock(const std::vector<std::vector<float>>& x, int from, const std:
             for (int i = 0; i < n; ++i)
                 is[static_cast<size_t>(i)] += bandY[c][static_cast<size_t>(i)] * bandY[c][static_cast<size_t>(i)];
         auto wasNear = was, isNear = is;
-        const int fast = static_cast<int>(follow[b] * 0.001 * rate), near = static_cast<int>(0.15 * rate);
+        const int fast = static_cast<int>(follow[b] * 0.001 * rate), nearby = static_cast<int>(0.15 * rate);
         average(was, fast), average(was, fast / 2), average(is, fast), average(is, fast / 2);
-        average(wasNear, near), average(isNear, near);
+        average(wasNear, nearby), average(isNear, nearby);
         std::vector<float> gain(static_cast<size_t>(n), 0.0f);           // dB
         for (int i = 0; i < n; ++i)
             if (weight[static_cast<size_t>(i)] > 0.0f)

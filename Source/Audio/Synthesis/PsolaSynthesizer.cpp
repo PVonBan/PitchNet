@@ -304,10 +304,10 @@ bool matchHarmonicsPass(std::vector<float> &output,
   for (int f = 0; f < frames; ++f) {
     const auto &p = plan[static_cast<size_t>(f)];
     // frames with nothing to correct only matter where they overlap one that has
-    bool near = false;
-    for (int d = -8; d <= 8 && !near; ++d)
-      near = f + d >= 0 && f + d < frames && plan[static_cast<size_t>(f + d)].strength > 0.0;
-    if (!near)
+    bool close = false;
+    for (int d = -8; d <= 8 && !close; ++d)
+      close = f + d >= 0 && f + d < frames && plan[static_cast<size_t>(f + d)].strength > 0.0;
+    if (!close)
       continue;
     load(shifted, output, f * step, total);
     if (p.strength > 0.0) {

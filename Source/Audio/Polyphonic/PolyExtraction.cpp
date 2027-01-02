@@ -1098,13 +1098,13 @@ std::vector<Candidate> mergeFragments(const Context& ctx, std::vector<Candidate>
             const auto& lane = lanes[l];
             if (c.start > lane.end + maxGap || c.end < lane.start - maxGap)
                 continue;
-            const bool near = std::any_of(lane.members.begin(), lane.members.end(), [&](size_t k) {
+            const bool nearby = std::any_of(lane.members.begin(), lane.members.end(), [&](size_t k) {
                 const auto& m = notes[k];
                 return c.start <= m.end + maxGap && c.end >= m.start - maxGap &&
                        std::fabs(1200.0f * std::log2(hz / medianOf(m.f0))) <= maxCents;
             });
             const int overlap = std::min(c.end, lane.end) - std::max(c.start, lane.start);
-            if (near && overlap > bestOverlap)
+            if (nearby && overlap > bestOverlap)
             {
                 bestOverlap = overlap;
                 best = static_cast<int>(l);

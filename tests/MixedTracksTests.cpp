@@ -195,12 +195,12 @@ static void together(bool chordsActive)
     TimeGrid grid;
     grid.quarterNotes = 0.5;
     r.chords.setPolyphonicEdits({{2, [] { polyphonic::NoteEdit e; e.timeOffsetSeconds = 0.06; return e; }()}});
-    const int start = r.voice.getNotes()[0].getStartFrame();
+    const int start = r.voice.getNotes()[1].getStartFrame(); // (the first can't go earlier: its clip starts there)
     r.roll.previewTimeQuantize(100, grid);
     r.roll.finishTimeQuantize(true, 100, grid);
-    CHECK(std::abs(r.place(2)) < 0.02 && r.voice.getNotes()[0].getStartFrame() != start);
+    CHECK(std::abs(r.place(2)) < 0.02 && r.voice.getNotes()[1].getStartFrame() != start);
     r.history.undo();
-    CHECK(std::abs(r.place(2) - 0.06) < 1e-6 && r.voice.getNotes()[0].getStartFrame() == start && !r.history.canUndo());
+    CHECK(std::abs(r.place(2) - 0.06) < 1e-6 && r.voice.getNotes()[1].getStartFrame() == start && !r.history.canUndo());
     r.chords.setPolyphonicEdits({});
     if (const auto folder = juce::SystemStats::getEnvironmentVariable("PICTURE", ""); folder.isNotEmpty())
     {
