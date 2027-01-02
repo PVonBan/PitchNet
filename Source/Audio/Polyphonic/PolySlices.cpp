@@ -109,7 +109,7 @@ Analysis findSlices(const float* mono, int numSamples, const Params& p, const st
     A.numBins = p.fftSize / 2 + 1;
     if (notes.empty())
     {
-        const auto hits = findHits(mono, numSamples, p.sampleRate, cancel);
+        const auto hits = findHits(mono, numSamples, p.sampleRate, cancel, true);
         for (size_t i = 0; i < hits.size(); ++i)
         {
             Note n;

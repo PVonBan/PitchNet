@@ -562,7 +562,8 @@ struct Hit
     int sample = 0;
     float strength = 0.0f;
 };
-std::vector<Hit> findHits(const float* mono, int numSamples, double sampleRate, const std::atomic<bool>* cancel = nullptr);
+/** `drums`: the recording is drums, so each is weighed once more by what drums do after they are struck (PolyHitModel.h). */
+std::vector<Hit> findHits(const float* mono, int numSamples, double sampleRate, const std::atomic<bool>* cancel = nullptr, bool drums = false);
 
 /** One note's separated signal (no edits), for auditioning/solo. */
 std::vector<float> extractNote(const Analysis& analysis, const std::vector<float>& channel, int noteIndex);

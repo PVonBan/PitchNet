@@ -5,6 +5,7 @@
 #include "PolyEngine.h"
 #include "PolyFFT.h"
 
+#include <array>
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
@@ -230,6 +231,11 @@ std::vector<WholeSpan> wholeSpans(const Analysis& A, const std::vector<std::vect
 std::vector<std::vector<float>> shiftWhole(const std::vector<std::vector<float>>& channels, int from, int to, double semitones,
                                            const Params& p, const std::atomic<bool>* cancel,
                                            const std::vector<float>& body = {}, double formant = 0.0);
+
+// ---- PolyHits.cpp ----
+using HitFeatures = std::array<double, 20>;
+/** findHits(); with `features`, every candidate and what is weighed about it (research/learn_hits.py). */
+std::vector<Hit> hitsWith(const float* mono, int numSamples, double rate, const std::atomic<bool>* cancel, bool drums, std::vector<HitFeatures>* features);
 
 // ---- PolySlices.cpp ----
 /** The percussive analysis: a note per hit, from its attack to the next one's; its row on the keyboard says how bright it is. */
