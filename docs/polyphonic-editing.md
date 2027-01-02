@@ -429,10 +429,42 @@ not the network's, but the price of dividing a bin by magnitude.
 Training: `research/train_notenet.py`, `research/make_shares.py` + `research/train_sharenet.py` (an Apple M5: about three
 hours and one hour).
 
-**Chord names.** The chord track now recognises 9sus4, 11, 13, maj13, m11, m13, 7b9, 7#9, 7#11, 7b13, maj7#11, add11 and
-their like, each only where every tone it claims really sounds: 90 % of random extended chords are named exactly from
-their true notes (6 % before), common chords 99 %, inversions 83 % (`research/chord_names.cpp`). A tone that clearly sounds and that
-the name leaves out counts against it (`kUnnamed`).
+**Real guitar playing, since 2027-01-01.** The numbers above are made from single notes put together. On GuitarSet (Xi et al.,
+ISMIR 2018, CC BY 4.0: 6 players, 360 takes through a microphone, every note and chord annotated; `research/evaluate_guitarset.py`)
+the same model found 75 % of the notes of strummed chords, with 80 % of those reported right. It was trained on with the takes of four
+players on two thirds of the songs among its material (`train_notenet.py --init --real`), retuned, driven, with a bass or a melody
+over some. On the two players and the songs held back:
+
+| | before | now |
+|---|---|---|
+| strummed chords: found / right among those reported | 0.75 / 0.80 | 0.86 / 0.85 |
+| solos: found / right among those reported | 0.93 / 0.79 | 0.92 / 0.91 |
+| unheard instruments, 7,228 notes (`make_hard_corpus.py --seed 7100 --each 48`), F1 | 0.939 | 0.945 |
+| ... a band playing together | 0.908 | 0.910 |
+| ... the pipe organ | 0.69 | 0.76 |
+
+GuitarSet marks a note's start about 17 ms after its attack; training takes that off, or the detector would learn to be late.
+
+**Chord names, since 2027-01-01** (`PolyChords.cpp`; the numbers in `PolyChordModel.h` are made by `research/fit_chords.py`). Each pitch
+class has two weights in a beat: as struck there, and as ringing on from before. How likely each is for a root, a third, a fifth, a
+seventh, an extension or a note outside the chord was measured on the same tuning takes and on random chords. The best chain of chords is
+found beat by beat, then each stretch is read again as a whole. By the time the chords last, on the takes held back, against the chords
+really played (C6 and Am7 are the same notes and both right; the reader before matched templates by cosine):
+
+| | before | now |
+|---|---|---|
+| root | 80.5 % | 85.7 % |
+| major / minor | 76.2 % | 87.4 % |
+| full name | 61.3 % | 70.6 % |
+| bass | 68.8 % | 78.9 % |
+| chord changes within 0.25 s, F1 | 65.3 % | 78.8 % |
+
+With every note known the full name comes to 74 %: the annotation names every note in passing. Without a tempo: root 79 %, major / minor
+85 %. From random known notes (`research/chord_names.cpp`): common chords 98 %, under a melody 94 % (85 % before), inversions 87 % (83 %),
+extended 91 % (90 %). Tried and dropped: the key as a prior, counting a struck note as an event whatever its length.
+
+A doubtful reading (`ChordSpan::unsure`, `research/chord_doubt.py`) is drawn as a dashed orange outline: about one chord in ten, half of
+them wrong, against 9 % of the others.
 
 ## Chords moved whole: strums up and down, since 2026-12-28
 
@@ -886,15 +918,8 @@ from a chromagram of the audio:
   one without its level per frame); -40 dB cost more (61), -12 dB no longer
   fixed the ringing case. `detectChords` still takes per-frame levels when
   given (`chordNotes`); notes with them get no modelled fade.
-- Each slice is scored against 23 chord templates (major, minor, 7, maj7, m7,
-  dim, m7b5, dim7, aug, sus4, sus2, 7sus4, 6, m6, the power chord, add9, madd9,
-  9, maj9, m9, mMaj7, 6/9 and 7#5) by cosine
-  similarity, with a small prior per quality that favours the simpler reading,
-  a bonus for a bass on the root and a penalty for a bass outside the chord.
-  A silent slice has no chord; a slice with one pitch class lets a chord
-  continue but does not start one.
-- A Viterbi pass with a fixed cost per change picks the sequence (template
-  matching with HMM smoothing: Fujishima 1999, Bello & Pickens 2005).
+- How slices become chords: "Chord names, since 2027-01-01" above. A silent slice has no chord; a slice with one pitch class lets a chord
+  continue but starts none.
 - A span whose bass is mostly another chord tone is an inversion (C/E). In
   Time mode a chord starts at its notes' onset nearest the slice edge.
 - Names are spelled with flats in flat keys (F, Bb, Eb, Ab, Db major; D, G,
@@ -921,6 +946,10 @@ chords; a stretch where the notes play no chord is a gap, which the chords
 beside it can be stretched over. Right-click the lane and choose Detect Chords Again to go back
 to the detected chords. With a host chord track there is no split or merge:
 that segmentation is the host's.
+
+**Several chord tracks** (`Source/UI/PianoRollPolyTracks.cpp`). Clips of ticked tracks are edited with the active one when all are
+polyphonic: a chord changed with its notes, dragging (the pitch), the arrows, box selection, Delete, the toolbar and the macros reach all
+of them, as one undo step. Dragging sideways and stretching move the take of the note held only.
 
 **Changing a chord retunes the notes.** Click a chord's name, type another
 in place (the chord's own box, outlined while it is edited) and press Return
