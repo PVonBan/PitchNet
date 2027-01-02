@@ -372,28 +372,9 @@ PianoRollComponent::PianoRollComponent()
       onPolyphonicDragAudition(polyphonicLayer->getDraggedNotes());
   };
   polyphonicLayer->onEditsCommitted =
-      [this](const PolyphonicNoteLayer::Edits &before,
-             const PolyphonicNoteLayer::Edits &after, const juce::String &name) {
-        if (undoManager && project)
-        {
-          juce::Component::SafePointer<PianoRollComponent> safeThis(this);
-          undoManager->addAction(std::make_unique<PolyphonicEditAction>(
-              *project, before, after, name, [safeThis]() {
-                if (safeThis != nullptr)
-                {
-                  // An undone paste: its notes leave the selection.
-                  safeThis->polyphonicLayer->dropMissingCopies();
-                  safeThis->repaint();
-                  if (safeThis->onPolyphonicSelectionChanged)
-                    safeThis->onPolyphonicSelectionChanged();
-                }
-              }));
-        }
-        repaint();
-        if (onPolyphonicSelectionChanged)
-          onPolyphonicSelectionChanged(); // the Level field shows the new gain
-        if (onPitchEditFinished)
-          onPitchEditFinished(); // renders the take (resynthesizeIncremental)
+      [this](const PolyphonicNoteLayer::Edits &before, const PolyphonicNoteLayer::Edits &after, const juce::String &name) {
+        if (project)
+          polyEdited(project, before, after, name);
       };
   polyphonicLayer->onSelectionChanged = [this]() {
     if (onPolyphonicSelectionChanged)
@@ -649,6 +630,7 @@ ChordLane::Grid PianoRollComponent::getChordGrid() const
   {
     grid.beatSeconds = getTimelineBeatSeconds();
     grid.originProjectSeconds = coordMapper->beatGridToProject(0.0);
+    grid.beatsPerBar = timelineBeatNumerator;
   }
   return grid;
 }
@@ -1008,6 +990,17 @@ void PianoRollComponent::setRegionPreviews(MainViewRegionPreviewList previews)
 
   updateScrollBars();
   repaint();
+
+  // Ticked chord tracks get their note layers now, not with the first edit. (Later: the host's own update is still running.)
+  if (isPolyphonicActive() && regionPreviews &&
+      std::any_of(regionPreviews->begin(), regionPreviews->end(), [](const auto &region) { return region.joined; }))
+    juce::MessageManager::callAsync([safe = juce::Component::SafePointer<PianoRollComponent>(this)] {
+      if (safe != nullptr && !safe->polyDragging() && safe->syncPolyTracks())
+      {
+        safe->pinnedLayer = {};
+        safe->repaint();
+      }
+    });
 }
 
 const MainViewRegionPreview *PianoRollComponent::findActiveRegionPreview() const
@@ -1275,6 +1268,12 @@ void PianoRollComponent::drawPinnedTrackNotes(
                 height)
                 .getSmallestIntegerContainer());
 
+        if (auto *own = region.joined ? polyTrackLayer(region.sourceProject) : nullptr)
+        {
+          own->setOutlineColour(region.outlineColour);
+          own->draw(lg, getWidth());
+          continue;
+        }
         if (region.project->isPolyphonic())
         {
           previewPolyphonicLayer->setOutlineColour(
@@ -2059,6 +2058,10 @@ std::set<int> PianoRollComponent::selectedKeys() const
     for (const auto &note : project->getNotes())
       if (!note.isRest() && note.isSelected())
         add(note.getAdjustedMidiNote());
+  for (const auto &track : polyTracks)
+    for (const int key : isAlive(track) ? track.layer->getSelection() : std::set<int>{})
+      if (const auto info = track.layer->getNoteInfo(key))
+        add(info->midi);
   if (regionPreviews)
     for (const auto &region : *regionPreviews)
       if (region.joined && region.project)
@@ -2170,7 +2173,9 @@ void PianoRollComponent::previewTimeQuantize(float amount, const TimeGrid &grid)
   if (project == nullptr)
     return;
   if (isPolyphonicActive())
-    polyphonicLayer->previewTimeQuantize(amount, toTimeGrid(grid));
+    forPolyphonicTracks([&, to = toTimeGrid(grid)](PolyphonicNoteLayer &layer, double zero) {
+      layer.previewTimeQuantize(amount, [&](double t) { return to(t + zero) - zero; });
+    });
   else
     for (const auto &state : quantizedTiming(amount, grid))
     {
@@ -2186,9 +2191,11 @@ void PianoRollComponent::finishTimeQuantize(bool accepted, float amount, const T
     return;
   if (isPolyphonicActive())
   {
-    polyphonicLayer->endPreview();
-    if (accepted && amount > 0.0f)
-      polyphonicLayer->commitTimeQuantize(amount, toTimeGrid(grid));
+    forPolyphonicTracks([&, to = toTimeGrid(grid)](PolyphonicNoteLayer &layer, double zero) {
+      layer.endPreview();
+      if (accepted && amount > 0.0f)
+        layer.commitTimeQuantize(amount, [&](double t) { return to(t + zero) - zero; });
+    });
     repaint();
     return;
   }
@@ -2232,7 +2239,7 @@ NoteShape PianoRollComponent::getSelectedShape() const
 void PianoRollComponent::previewShape(const NoteShape &shape)
 {
   if (project != nullptr && isPolyphonicActive())
-    polyphonicLayer->previewShape(shape);
+    forPolyphonicTracks([&](PolyphonicNoteLayer &layer, double) { layer.previewShape(shape); });
   repaint();
 }
 
@@ -2242,9 +2249,11 @@ void PianoRollComponent::finishShape(bool accepted, const NoteShape &shape)
     return;
   if (isPolyphonicActive())
   {
-    polyphonicLayer->endPreview();
-    if (accepted)
-      polyphonicLayer->commitShape(shape);
+    forPolyphonicTracks([&](PolyphonicNoteLayer &layer, double) {
+      layer.endPreview();
+      if (accepted)
+        layer.commitShape(shape);
+    });
     repaint();
     return;
   }
@@ -2293,7 +2302,7 @@ void PianoRollComponent::previewLeveling(float quietUp, float loudDown)
     return;
   if (isPolyphonicActive())
   {
-    polyphonicLayer->previewLeveling(quietUp, loudDown);
+    forPolyphonicTracks([&](PolyphonicNoteLayer &layer, double) { layer.previewLeveling(quietUp, loudDown); });
     repaint();
     return;
   }
@@ -2316,9 +2325,11 @@ void PianoRollComponent::finishLeveling(bool accepted, float quietUp, float loud
     return;
   if (isPolyphonicActive())
   {
-    polyphonicLayer->endPreview();
-    if (accepted && (quietUp > 0.0f || loudDown > 0.0f))
-      polyphonicLayer->commitLeveling(quietUp, loudDown);
+    forPolyphonicTracks([&](PolyphonicNoteLayer &layer, double) {
+      layer.endPreview();
+      if (accepted && (quietUp > 0.0f || loudDown > 0.0f))
+        layer.commitLeveling(quietUp, loudDown);
+    });
     repaint();
     return;
   }
@@ -2961,7 +2972,7 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
           [this](double seconds, const juce::ModifierKeys &mods) {
             return snapDragTime(seconds, mods);
           });
-      polyphonicLayer->mouseDown(adjustedX, adjustedY, e.mods);
+      polyMouseDown(adjustedX, adjustedY, e.mods);
       // Pressing a note (or its end) plays it at once with Live Audition on,
       // before any drag. (Assignment mode reports its own audition.)
       if (polyphonicLayer->isDragging() && !polyphonicLayer->isAssignmentMode() &&
@@ -3094,9 +3105,9 @@ void PianoRollComponent::mouseDrag(const juce::MouseEvent &e)
 
   if (isPolyphonicActive())
   {
-    if (polyphonicLayer->isDragging())
+    if (polyDragging())
     {
-      polyphonicLayer->mouseDrag(adjustedX, adjustedY, e.mods);
+      polyMouseDrag(adjustedX, adjustedY, e.mods);
       if (shouldRepaint)
       {
         repaint();
@@ -3167,9 +3178,9 @@ void PianoRollComponent::mouseUp(const juce::MouseEvent &e)
 
   if (isPolyphonicActive())
   {
-    if (polyphonicLayer->isDragging())
+    if (polyDragging())
     {
-      polyphonicLayer->mouseUp();
+      polyMouseUp();
       if (onPolyphonicDragFinished)
         onPolyphonicDragFinished();
       repaint();
@@ -4252,18 +4263,18 @@ bool PianoRollComponent::keyPressed(const juce::KeyPress &key)
   {
     if (keyCode == juce::KeyPress::deleteKey || keyCode == juce::KeyPress::backspaceKey)
     {
-      if (polyphonicLayer->getSelection().empty())
+      if (!anyPolyphonicSelection())
         return false;
-      polyphonicLayer->toggleMuteSelection();
+      forPolyphonicTracks([](PolyphonicNoteLayer &layer, double) { layer.toggleMuteSelection(); });
       repaint();
       return true;
     }
     // Up and down move the selected notes, as in the vocal editor: a semitone, an octave with Shift.
     if ((keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey) &&
-        !polyphonicLayer->isAssignmentMode() && !polyphonicLayer->getSelection().empty())
+        !polyphonicLayer->isAssignmentMode() && anyPolyphonicSelection())
     {
-      polyphonicLayer->shiftSelectionSemitones(
-          (keyCode == juce::KeyPress::upKey ? 1.0f : -1.0f) * (mods.isShiftDown() ? 12.0f : 1.0f), "Transpose Notes");
+      const float by = (keyCode == juce::KeyPress::upKey ? 1.0f : -1.0f) * (mods.isShiftDown() ? 12.0f : 1.0f);
+      forPolyphonicTracks([by](PolyphonicNoteLayer &layer, double) { layer.shiftSelectionSemitones(by, "Transpose Notes"); });
       repaint();
       return true;
     }
@@ -6036,33 +6047,29 @@ void PianoRollComponent::retuneChordSpan(double startSeconds, double endSeconds,
   if (take == nullptr || take->analysis == nullptr)
     return;
 
-  const auto before = project->getPolyphonicEdits();
-  auto after = before;
+  syncPolyTracks();
   int moved = 0;
-  std::uint16_t missing = 0;
-  // Each detected chord in the span maps its own tones to the new chord.
-  const auto spans = chordLane->getDetectedChords(getChordGrid());
-  for (const auto &span : spans)
-  {
-    const double s = std::max(startSeconds, span.startSeconds);
-    const double e = std::min(endSeconds, span.endSeconds);
-    if (!(e > s))
-      continue;
-    const auto r = polyphonic::retuneToChord(*take->analysis, after, s, e, span.chord, to);
-    after = r.edits;
-    moved += r.movedNotes;
-    missing = static_cast<std::uint16_t>(missing | r.missing);
-  }
-
-  if (after != before)
-  {
-    project->setPolyphonicEdits(after);
-    const auto &now = project->getPolyphonicEdits();
-    if (now != before && polyphonicLayer->onEditsCommitted)
-      // one undo step and a render, as a note drag commits
-      polyphonicLayer->onEditsCommitted(before, now,
-                                        TR("chord_track.change_chord") + " " + chordName);
-  }
+  polyStepOpen = true;
+  // Every ticked take gives what it can; missing is what none of them reaches.
+  std::uint16_t missing = 0xFFFF;
+  const auto retune = [&](Project &owner, double zero) {
+    const auto before = owner.getPolyphonicEdits();
+    PolyphonicNoteLayer::Edits after;
+    int here = 0;
+    const auto lost = retuneChordIn(owner, zero, startSeconds, endSeconds, to, here, after);
+    moved += here;
+    if (here > 0 || &owner == project)
+      missing = static_cast<std::uint16_t>(missing & lost);
+    if (after == before)
+      return;
+    owner.setPolyphonicEdits(after);
+    if (const auto &now = owner.getPolyphonicEdits(); now != before)
+      polyEdited(&owner, before, now, TR("chord_track.change_chord") + " " + chordName);
+  };
+  retune(*project, 0.0);
+  for (auto &track : polyTracks)
+    retune(*track.target.project, polyTrackZero(track));
+  closePolyStep(); // one undo step and a render of each, as a note drag commits
 
   // Say what the recording could not give.
   if (missing != 0 && to.root >= 0)

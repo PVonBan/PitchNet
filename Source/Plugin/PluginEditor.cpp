@@ -1189,7 +1189,10 @@ bool PitchNetAudioProcessorEditor::addTrackTargets(
           modification, revision, fromCanvas));
     };
     auto *project = find();
-    if (project != nullptr && joined && project->isPolyphonic()) {
+    // Chord tracks go together, and single lines do; not one with the other.
+    const auto *canvas = mainView->getProject();
+    if (project != nullptr && joined && canvas != nullptr &&
+        (project->isPolyphonic() || project->getPendingPolyphonicRestore() != nullptr) != canvas->isPolyphonic()) {
       mainView->setStatusMessage(TR("tracks.joined_polyphonic"));
       return false;
     }

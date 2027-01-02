@@ -1,0 +1,192 @@
+// Several chord tracks edited together (PianoRollPolyTracks.cpp): a chord retuned in all of them, notes picked, moved, boxed, leveled,
+// timed and undone across takes, a trimmed clip's hidden notes left alone, a clip gone since. PICTURE=<png> keeps what is drawn.
+#include "../Source/UI/PianoRollComponent.h"
+#include "../Source/Undo/PitchUndoManager.h"
+#include "TestAssert.h"
+#include <iostream>
+
+static juce::MouseEvent event(juce::Component& c, juce::Point<float> point, int modifiers = juce::ModifierKeys::leftButtonModifier)
+{
+    const auto now = juce::Time::getCurrentTime();
+    return {juce::Desktop::getInstance().getMainMouseSource(), point, juce::ModifierKeys(modifiers), 1.0f, 0, 0, 0, 0,
+            &c, &c, now, point, now, 1, true};
+}
+
+struct Played { int midi; double start, end; };
+
+static void fill(Project& p, const std::vector<Played>& played, double seconds)
+{
+    PolyphonicRestore saved;
+    saved.params = polyphonic::Params::forSampleRate(SAMPLE_RATE);
+    saved.params.detectionMode = polyphonic::DetectionMode::Learned;
+    const double hop = saved.params.hop / static_cast<double>(SAMPLE_RATE);
+    for (const auto& x : played)
+    {
+        polyphonic::Note n;
+        n.startFrame = juce::roundToInt(x.start / hop);
+        n.endFrame = juce::roundToInt(x.end / hop) - 1;
+        n.f0.assign(static_cast<size_t>(n.numFrames()), 440.0f * std::pow(2.0f, (static_cast<float>(x.midi) - 69.0f) / 12.0f));
+        n.energy = n.numFrames();
+        saved.notes.push_back(n);
+        saved.levels.emplace_back(n.f0.size(), 0.5f);
+    }
+    auto& audio = p.getAudioData();
+    audio.sampleRate = SAMPLE_RATE;
+    audio.waveform.setSize(1, static_cast<int>(seconds * SAMPLE_RATE));
+    for (int i = 0; i < audio.waveform.getNumSamples(); ++i)
+        audio.waveform.setSample(0, i, 0.3f * std::sin(0.05f * static_cast<float>(i)));
+    audio.originalWaveform.makeCopyOf(audio.waveform);
+    p.setPolyphonicTake(makeRestoringTake(saved, audio.waveform.getNumSamples()));
+}
+
+int main()
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    Project one, two;
+    // C then F, two seconds each; the other clip comes in a second later and is cut off after its F (its last note is not in the song)
+    fill(one, {{48, 0, 2}, {60, 0, 2}, {64, 0, 2}, {67, 0, 2}, {53, 2, 4}, {60, 2, 4}, {65, 2, 4}, {69, 2, 4}}, 4.5);
+    fill(two, {{72, 0, 1}, {76, 0, 1}, {79, 0, 1}, {72, 1, 3}, {77, 1, 3}, {81, 1, 3}, {76, 3.5, 4.5}}, 5);
+    const double later = 1.0;
+    CHECK(one.isPolyphonic() && two.isPolyphonic());
+
+    PianoRollComponent roll;
+    PitchUndoManager history;
+    roll.setSize(1200, 800);
+    roll.setProject(&one);
+    roll.setUndoManager(&history);
+    roll.setTrackViewMode(true);
+    roll.setScrollX(0);
+    roll.setScrollY((MAX_MIDI_NOTE - 84) * roll.getPixelsPerSemitone());
+    CHECK(roll.isPolyphonicActive());
+    auto regions = std::make_shared<std::vector<MainViewRegionPreview>>();
+    MainViewRegionPreview a;
+    a.active = true; a.sourceProject = &one; a.startSeconds = 0; a.endSeconds = 4.5;
+    regions->push_back(a);
+    MainViewRegionPreview b;
+    b.project = std::make_shared<Project>(two);
+    b.sourceProject = &two; b.startSeconds = later; b.endSeconds = later + 3.0; b.projectHostOffsetSeconds = later;
+    b.pinned = true; b.joined = true; b.outlineColour = juce::Colours::orange;
+    regions->push_back(b);
+    roll.setRegionPreviews(regions);
+    bool ticked = false, alive = true;
+    int renders = 0, otherRenders = 0;
+    roll.onPitchEditFinished = [&] { ++renders; };
+    roll.getTrackEditTargets = [&] {
+        std::vector<TrackPitchMacroTarget> targets;
+        TrackPitchMacroTarget t;
+        t.project = &one;
+        targets.push_back(t);
+        if (ticked)
+        {
+            t.project = &two; t.joined = true; t.hostOffsetSeconds = later;
+            t.isValid = [&] { return alive; };
+            t.onChanged = [&](bool render) { otherRenders += render; };
+            targets.push_back(t);
+        }
+        return targets;
+    };
+    const auto up = [](const Project& p, int note) {
+        const auto it = p.getPolyphonicEdits().find(note);
+        return it != p.getPolyphonicEdits().end() ? it->second.semitones : 0.0f;
+    };
+    const auto clean = [](const Project& p) {
+        for (const auto& [key, e] : p.getPolyphonicEdits())
+            if (e != polyphonic::NoteEdit{})
+                return false;
+        return true;
+    };
+    const float h = roll.getPixelsPerSemitone(), header = static_cast<float>(roll.getHeaderHeight());
+    const auto at = [&](double seconds, float midi) {
+        return juce::Point<float>(PianoRollComponent::pianoKeysWidth + static_cast<float>(seconds) * roll.getPixelsPerSecond(),
+                                  header + (84 - midi + 0.5f) * h);
+    };
+    const auto drag = [&](juce::Point<float> from, juce::Point<float> by, int mods = juce::ModifierKeys::leftButtonModifier) {
+        roll.mouseDown(event(roll, from, mods));
+        roll.mouseDrag(event(roll, from + by, mods));
+        roll.mouseUp(event(roll, from + by, mods));
+    };
+    const auto press = [&](int key) { return roll.keyPressed(juce::KeyPress(key)); };
+
+    // not ticked: nothing reaches the other take
+    roll.selectAllPolyphonicNotes();
+    CHECK(press(juce::KeyPress::upKey) && up(one, 1) == 1.0f && clean(two) && otherRenders == 0 && renders == 1);
+    history.undo();
+    CHECK(clean(one) && !history.canUndo());
+
+    // ticked: Select All and the arrows move both, one undo; what is cut off the clip stays
+    ticked = true;
+    roll.selectAllPolyphonicNotes();
+    CHECK(roll.selectedKeys().count(48) == 1 && roll.selectedKeys().count(81) == 1); // lit in the list of notes
+    CHECK(press(juce::KeyPress::upKey));
+    CHECK(up(one, 0) == 1.0f && up(two, 0) == 1.0f && up(two, 5) == 1.0f && up(two, 6) == 0.0f && otherRenders == 1);
+    history.undo();
+    CHECK(clean(one) && clean(two) && !history.canUndo() && otherRenders == 2);
+    history.redo();
+    CHECK(up(one, 7) == 1.0f && up(two, 3) == 1.0f);
+    history.undo();
+
+    // a chord changed with its notes: C to Cm in both takes, F untouched, one undo
+    const auto Cm = *polyphonic::parseChord("Cm");
+    roll.retuneChordSpan(0.0, 2.0, Cm, "Cm");
+    CHECK(up(one, 2) == -1.0f && up(two, 1) == -1.0f && up(one, 1) == 0.0f && up(two, 0) == 0.0f && up(two, 4) == 0.0f && up(one, 6) == 0.0f);
+    history.undo();
+    CHECK(clean(one) && clean(two) && !history.canUndo());
+
+    // a note of the other take, picked and dragged where it lies: alone
+    const float two_ = 2.0f * h;
+    drag(at(0.2, 83), {}); // (a click beside the notes lets go of all)
+    CHECK(!roll.anyPolyphonicSelection());
+    drag(at(later + 0.5, 79), {0, -two_});
+    CHECK(up(two, 2) == 2.0f && clean(one) && up(two, 0) == 0.0f);
+    history.undo();
+    CHECK(clean(two));
+
+    // with a note of each taken (Shift), dragging either moves both
+    const int shift = juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::shiftModifier;
+    drag(at(0.5, 64), {});
+    drag(at(later + 0.5, 79), {}, shift);
+    drag(at(0.5, 64), {0, two_});
+    CHECK(up(one, 2) == -2.0f && up(two, 2) == -2.0f && up(one, 1) == 0.0f);
+    history.undo();
+    CHECK(clean(one) && clean(two) && !history.canUndo());
+    // and a click takes the one
+    drag(at(0.5, 64), {});
+    CHECK(press(juce::KeyPress::downKey) && up(one, 2) == -1.0f && clean(two));
+    history.undo();
+
+    // a box over both
+    drag(at(0.2, 83), at(1.8, 58) - at(0.2, 83));
+    CHECK(press(juce::KeyPress::deleteKey));
+    CHECK(one.getPolyphonicEdits().at(1).mute && two.getPolyphonicEdits().at(2).mute);
+    history.undo();
+    CHECK(clean(one) && clean(two) && !history.canUndo());
+    drag(at(0.2, 83), {3, 3}); // an empty box: nothing selected
+
+    // the grid: every start of both on it, in the song's time
+    TimeGrid grid;
+    grid.quarterNotes = 0.5;
+    const double step = 60.0 / 120.0 * 0.5;
+    two.setPolyphonicEdits({{0, [] { polyphonic::NoteEdit e; e.timeOffsetSeconds = 0.06; return e; }()}});
+    roll.finishTimeQuantize(true, 100, grid);
+    const double landed = two.getPolyphonicEdits().count(0) ? two.getPolyphonicEdits().at(0).timeOffsetSeconds + later : later;
+    CHECK(std::abs(landed - step * std::round(landed / step)) < 0.02);
+    history.undo();
+    CHECK(std::abs(two.getPolyphonicEdits().at(0).timeOffsetSeconds - 0.06) < 1e-6);
+    two.setPolyphonicEdits({});
+
+    if (const auto to = juce::SystemStats::getEnvironmentVariable("PICTURE", ""); to.isNotEmpty())
+    {
+        roll.selectAllPolyphonicNotes();
+        juce::FileOutputStream stream{juce::File(to)};
+        juce::PNGImageFormat().writeImageToStream(roll.createComponentSnapshot(roll.getLocalBounds()), stream);
+    }
+
+    // a clip gone since: the undo brings back the one that is there
+    roll.selectAllPolyphonicNotes();
+    CHECK(press(juce::KeyPress::upKey) && up(one, 0) == 1.0f && up(two, 0) == 1.0f);
+    alive = false;
+    history.undo();
+    CHECK(up(one, 0) == 0.0f && up(two, 0) == 1.0f);
+    std::cout << "chord tracks together ok\n";
+    return 0;
+}

@@ -354,7 +354,6 @@ private:
   void drawPitchCurves(juce::Graphics &g);
   void drawPianoKeys(juce::Graphics &g);
   // The keys the selected notes are on, for the pitch list.
-  std::set<int> selectedKeys() const;
   void drawSelectionRect(juce::Graphics &g); // Box selection rectangle
   // A polyphonic take's right-click menu: Restore Original for the selection.
   void showPolyphonicMenu(float worldX, float worldY);
@@ -385,11 +384,6 @@ private:
   std::unique_ptr<juce::TextEditor> chordEditor;
   double chordEditStart = 0.0, chordEditEnd = 0.0;
   juce::String chordEditInitial;
-  /** Retunes the take's notes from `startSeconds` to `endSeconds` to the
-   *  chord `to` (polyphonic::retuneToChord over each detected chord there):
-   *  the original chords' tones move, other notes stay. One undo step. */
-  void retuneChordSpan(double startSeconds, double endSeconds,
-                       const polyphonic::Chord &to, const juce::String &chordName);
   void showChordMessage(double startSeconds, double endSeconds, const juce::String &text);
   // Split / merge in the chord track (a chord's name edits it, see
   // showChordEditor). Not with a host chord track: its segmentation is the
@@ -596,13 +590,16 @@ public:
   {
     return snapDragTime(cursorTime, juce::ModifierKeys::getCurrentModifiers());
   }
-  /** Select All for a polyphonic take (its notes are not Project notes). */
-  void selectAllPolyphonicNotes()
-  {
-    flushPendingAccessibilityCommit();
-    polyphonicLayer->selectAll();
-    repaint();
-  }
+  /** Select All for a polyphonic take (its notes are not Project notes), and the ticked ones with it. */
+  void selectAllPolyphonicNotes();
+  /** A command on the active take and every ticked polyphonic clip, as one undo step: `f` gets each one's note layer and where
+   *  that take's zero is in the active one's seconds. With notes selected anywhere, only the takes that have some. */
+  void forPolyphonicTracks(const std::function<void(PolyphonicNoteLayer &, double zero)> &f);
+  bool anyPolyphonicSelection();
+  std::set<int> selectedKeys() const;
+  /** Every note of the active take and the ticked ones between the times (project seconds) moves from the chords it plays to `to`. */
+  void retuneChordSpan(double startSeconds, double endSeconds,
+                       const polyphonic::Chord &to, const juce::String &chordName);
   PolyphonicNoteLayer &getPolyphonicLayer() { return *polyphonicLayer; }
   /** Note assignment mode for a polyphonic take (Melodyne's): the take as
    *  analysed, with its candidates, and gestures that edit the detection. */
@@ -755,6 +752,34 @@ private:
                                                const TimeGrid& grid) const;
   static std::vector<float> leveledVolumes(const Project& owner, const std::vector<Note*>& notes,
                                            const std::vector<float>& before, float quietUp, float loudDown);
+  // ---- several chord tracks (PianoRollPolyTracks.cpp) ----
+  struct PolyTrack {
+    TrackPitchMacroTarget target;
+    std::unique_ptr<PolyphonicNoteLayer> layer;
+  };
+  struct PolyEdit {
+    Project* owner = nullptr;
+    PolyphonicNoteLayer::Edits before, after;
+  };
+  std::vector<PolyTrack> polyTracks; // the ticked polyphonic clips, while the active one is polyphonic
+  std::vector<PolyEdit> polyStep;    // the edits of the step being made
+  juce::String polyStepName;
+  bool polyStepOpen = false, polyGrabbedAdditive = false;
+  PolyphonicNoteLayer* polyGrabbed = nullptr; // whose note the pointer holds; none: a box over all
+  bool syncPolyTracks();
+  static bool isAlive(const PolyTrack& track) { return !track.target.isValid || track.target.isValid(); }
+  void dropDeadPolyTracks();
+  double polyTrackZero(const PolyTrack& track) const;
+  PolyphonicNoteLayer* polyTrackLayer(const Project* owner) const;
+  void polyEdited(Project* owner, const PolyphonicNoteLayer::Edits& before, const PolyphonicNoteLayer::Edits& after, const juce::String& name);
+  void closePolyStep();
+  void polyMouseDown(float worldX, float worldY, const juce::ModifierKeys& mods);
+  void polyMouseDrag(float worldX, float worldY, const juce::ModifierKeys& mods);
+  void polyMouseUp();
+  void clearOtherPolySelections(const PolyphonicNoteLayer* keep);
+  bool polyDragging() const;
+  std::uint16_t retuneChordIn(Project& owner, double zero, double startSeconds, double endSeconds, const polyphonic::Chord& to, int& moved,
+                              PolyphonicNoteLayer::Edits& after);
   std::optional<float> trackGestureSnap; // the pitch of the note held, for the drag's snapping
   bool othersFollow = false;
   bool trackGestureActive = false, trackBoxSelecting = false;

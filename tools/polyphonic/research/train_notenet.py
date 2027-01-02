@@ -8,9 +8,12 @@ It replaces Basic Pitch's note posteriorgram as the detector's evidence, on the 
 harmonics 1-7; this one has about 0.7 million, two time/frequency resolutions, harmonics up to the 12th and a second
 of context either way.
 
+    python train_notenet.py LIB OUT --init notenet.onnx --real GUITARSET --real-share .4      # go on with real guitar playing among it
+
 The material is made on the fly from recorded single notes (chords.py): chords of every kind, strums, moving
 harmonies, lines and bass at once, through drive, EQ, chorus and rooms, plus synthesized singing (glides, vibrato,
-vowels). No test instrument and no user recording is in it.
+vowels). No test instrument and no user recording is in it. With --real, part of it is GuitarSet (CC BY 4.0), the tuning
+takes of evaluate_guitarset.py only: retuned, through drive, EQ and rooms, at times with a bass or a melody over it.
 """
 import argparse, json, math, os, time
 import numpy as np, soundfile as sf
@@ -44,12 +47,34 @@ def pack(lib):
     return out, idx
 
 
+def pack_real(data, lib):
+    """GuitarSet's tuning takes (both recordings of each) at 22.05 kHz in one file, with their notes."""
+    import evaluate_guitarset as gs
+    out, idx = f'{lib}/real22k.i16', f'{lib}/real22k.json'
+    if not os.path.exists(idx):
+        pos, items = 0, []
+        with open(out, 'wb') as f:
+            for name in gs.takes(data):
+                if gs.split_of(name) != 'tune':
+                    continue
+                notes = gs.annotations(data, name)[0]
+                for which in ('mic', 'pickup'):
+                    x, sr = sf.read(gs.audio(data, name, which))
+                    assert sr == 2 * SR and x.ndim == 1
+                    x = resample_poly(x, 1, 2)
+                    (x / (np.abs(x).max() + 1e-9) * 32000).astype(np.int16).tofile(f)
+                    items.append(dict(name=name, at=pos, n=len(x), notes=notes))
+                    pos += len(x)
+        json.dump(items, open(idx, 'w'))
+    return idx
+
+
 class Material(torch.utils.data.IterableDataset):
     SECONDS = 6.4
     ORGANS = 7                                                    # of about 24 chord parts
 
-    def __init__(self, lib, seed):
-        self.lib, self.seed = lib, seed
+    def __init__(self, lib, seed, real=0., more_band=0.):       # more_band: of the scenes, turned from chords alone into a band
+        self.lib, self.seed, self.real, self.more_band = lib, seed, real, more_band
 
     def setup(self):
         self.x = np.memmap(f'{self.lib}/train22k.i16', np.int16, 'r')
@@ -59,13 +84,16 @@ class Material(torch.utils.data.IterableDataset):
             self.fam.setdefault(c['family'], set()).add(c['inst'])
         self.fam = {k: sorted(v) for k, v in self.fam.items()}
         self.midis = {i: np.array([c['midi'] for c in cs]) for i, cs in self.by.items()}
+        if self.real > 0:
+            self.takes = json.load(open(f'{self.lib}/real22k.json'))
+            self.rx = np.memmap(f'{self.lib}/real22k.i16', np.int16, 'r')
 
     def __iter__(self):
         info = torch.utils.data.get_worker_info()
         self.setup()
         rng = np.random.default_rng([self.seed, info.id if info else 0])
         while True:
-            x, note, onset, weight = self.scene(rng)
+            x, note, onset, weight = self.played(rng) if rng.random() < self.real else self.scene(rng)
             k = int(rng.integers(0, 3000))
             for w in range(3):
                 a = k + w * WIN
@@ -279,11 +307,11 @@ class Material(torch.utils.data.IterableDataset):
         kinds = list(CHORDS)
         r = rng.random()
         sung = []
-        if r < .50:
+        if r < .50 - self.more_band:
             parts.append((*chords(pick(poly), kinds), 0.))
             if rng.random() < .15:
                 parts.append((*chords(pick(poly), kinds), float(U(-10, 0))))
-        elif r < .62:
+        elif r < .62 - self.more_band:
             parts.append((*melody(pick(solo + ['bass'] * 3), 28, 92), 0.))
         elif r < .82:                                        # a band
             parts.append((*chords(pick(poly), ['triad', 'seventh', 'extended', 'octaves']), 0.))
@@ -352,6 +380,59 @@ class Material(torch.utils.data.IterableDataset):
         mix += rng.standard_normal(n).astype(np.float32) * 10 ** (U(-75, -38) / 20)
         mix *= 10 ** (U(-30, 0) / 20) / (np.abs(mix).max() + 1e-9)
         return mix, note, onset, weight
+
+    LATE = .017        # s: the annotated starts come this much after the attack (against the onsets of the recorded instruments)
+
+    def played(self, rng):
+        """A stretch of a real take, retuned by reading it faster or slower."""
+        n = int(self.SECONDS * SR)
+        c = self.takes[int(rng.integers(len(self.takes)))]
+        shift = float(rng.uniform(-4, 3)) if rng.random() < .6 else float(rng.normal(0, .1))
+        ratio = 2 ** (shift / 12)
+        need = int(n * ratio) + 4
+        a = int(rng.integers(0, max(1, c['n'] - need)))
+        src = self.rx[c['at'] + a:c['at'] + min(c['n'], a + need)].astype(np.float32) / 32000
+        x = np.interp(np.arange(n) * ratio, np.arange(len(src)), src, right=0.).astype(np.float32)
+        x = self.effects(rng, x, 'guitar' if rng.random() < .7 else 'played')
+        note = np.zeros((int(n / HOP) + 4, 88), np.float32)
+        onset, weight = np.zeros_like(note), np.ones_like(note)
+        for on, off, midi in c['notes']:
+            on -= self.LATE
+            on, off = (on * SR - a) / ratio / HOP, (off * SR - a) / ratio / HOP
+            k = int(round(midi + shift)) - 21
+            if off <= 0 or on >= len(note) or not 0 <= k < 88:
+                continue
+            i, j = max(0, int(math.ceil(on))), min(len(note), max(int(math.ceil(on)) + 2, int(off)))
+            note[i:j, k] = 1
+            weight[i:j, k] = 1
+            tail = slice(j, min(len(note), j + 20))                 # (a string let go rings on a little: not judged hard)
+            weight[tail, k] = np.where(note[tail, k] > 0, weight[tail, k], .2)
+            if abs(midi + shift - 21 - k) > .35:                    # between two keys: either is fine
+                weight[i:j, k] = .5
+                other = k + (1 if midi + shift - 21 > k else -1)
+                if 0 <= other < 88: weight[i:j, other] = np.minimum(weight[i:j, other], .1)
+            if on >= -.5:
+                f0 = int(round(on))
+                onset[max(0, f0):f0 + 2, k] = 1
+        x /= np.sqrt(np.mean(x ** 2)) + 1e-6
+        if rng.random() < .25:                                      # a bass or a melody with it
+            fam, lo, hi = [('bass', 26, 50), ('reed', 60, 88), ('flute', 64, 92), ('strings', 60, 90)][int(rng.integers(4))]
+            inst = self.fam[fam][int(rng.integers(len(self.fam[fam])))]
+            r = self.midis[inst]
+            y, ev = self.part(rng, inst, [(m + shift * 0, t, d, float(rng.normal(0, 2))) for m, t, d in
+                                          line(rng, max(lo, r.min() - 2), min(hi, r.max() + 2), float(rng.uniform(0, .4)), self.SECONDS, .15)], n)
+            y = y / (np.sqrt(np.mean(y ** 2)) + 1e-6) * 10 ** (rng.uniform(-9, 2) / 20)
+            x = x + y
+            for m, b, e in ev:
+                k, i, j = int(round(m)) - 21, int(math.ceil(b / HOP)), min(len(note), (b + len(e)) // HOP)
+                if 0 <= k < 88 and j - i >= 2:
+                    note[i:j, k] = 1; weight[i:j, k] = 1
+                    onset[i:i + 2, k] = 1
+        if rng.random() < .3:
+            x = self.room(rng, x)
+        x = x + rng.standard_normal(n).astype(np.float32) * 10 ** (rng.uniform(-60, -30) / 20)
+        x *= 10 ** (rng.uniform(-30, 0) / 20) / (np.abs(x).max() + 1e-9)
+        return x, note, onset, weight
 
     def room(self, rng, x, longest=1.8):
         k = int(rng.uniform(.1, longest) * SR)
@@ -544,6 +625,9 @@ def main():
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--export')
     ap.add_argument('--init', help='go on from this exported model')
+    ap.add_argument('--real', help="GuitarSet's folder")
+    ap.add_argument('--more-band', type=float, default=0.)
+    ap.add_argument('--real-share', type=float, default=.4)
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     net = NoteNet()
@@ -561,6 +645,8 @@ def main():
         print('exported', os.path.getsize(a.export) // 1024, 'kB, differs by', float(np.abs(y[0] - z[0].numpy()).max()))
         return
     pack(a.lib)
+    share = a.real_share if a.real else 0.
+    if a.real: pack_real(a.real, a.lib)
     dev = 'mps' if torch.backends.mps.is_available() else 'cuda' if torch.cuda.is_available() else 'cpu'
     if a.init:
         first = iter(torch.utils.data.DataLoader(Material(a.lib, 555), batch_size=16, num_workers=0))
@@ -573,7 +659,7 @@ def main():
     if a.resume and os.path.exists(ck):
         c = torch.load(ck, map_location=dev)
         net.load_state_dict(c['net']); ema = c['ema']; opt.load_state_dict(c['opt']); step0 = c['step']
-    make = lambda seed, workers: torch.utils.data.DataLoader(Material(a.lib, seed), batch_size=a.batch, num_workers=workers,
+    make = lambda seed, workers: torch.utils.data.DataLoader(Material(a.lib, seed, share, a.more_band), batch_size=a.batch, num_workers=workers,
                                                              prefetch_factor=4 if workers else None, persistent_workers=bool(workers))
     test = Material(a.lib, 987654); test.setup()
     it, held = iter(torch.utils.data.DataLoader(Material(a.lib, 987654), batch_size=a.batch)), []

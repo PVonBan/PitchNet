@@ -12,6 +12,7 @@ constexpr float kNameFontHeight = 12.0f;
 constexpr float kBoundaryPixels = 4.0f; // either side of where two chords meet
 const juce::Colour kNameColour(0xFFE2E2E2u);
 const juce::Colour kChordFill(0xFF343434u);
+const juce::Colour kDoubtColour(0xFFFF9500u); // a doubtful chord (Recorder 8 draws them in this colour too)
 } // namespace
 
 void ChordLane::setProject(Project *proj)
@@ -113,6 +114,7 @@ const std::vector<polyphonic::ChordSpan> &ChordLane::getDetectedChords(const Gri
   polyphonic::ChordOptions options;
   options.beatSeconds = grid.beatSeconds;
   options.gridOriginSeconds = grid.originProjectSeconds;
+  options.beatsPerBar = grid.beatsPerBar;
   detected = polyphonic::detectChords(notes, options);
   flats = polyphonic::keyPrefersFlats(notes);
 
@@ -335,6 +337,17 @@ void ChordLane::draw(juce::Graphics &g, int componentWidth, int scrollBarSize, c
       g.drawRoundedRectangle(l.box, 3.0f, 1.0f);
       continue;
     }
+    if (span.unsure)
+    {
+      // A doubtful reading: a dashed outline without a fill, as on Recorder 8's chord track.
+      juce::Path outline, dashed;
+      outline.addRoundedRectangle(l.box, 3.0f);
+      const float dashes[] = {3.0f, 2.0f};
+      juce::PathStrokeType(1.0f).createDashedStroke(dashed, outline, dashes, 2);
+      g.setColour(kDoubtColour);
+      g.fillPath(dashed);
+      continue;
+    }
     g.setColour(fill);
     g.fillRoundedRectangle(l.box, 3.0f);
     g.setColour(edge);
@@ -364,7 +377,7 @@ void ChordLane::draw(juce::Graphics &g, int componentWidth, int scrollBarSize, c
     const auto &span = spans[static_cast<size_t>(l.span)];
     if (span.chord.isNone() || l.text.getWidth() < 6.0f)
       continue;
-    g.setColour(kNameColour);
+    g.setColour(span.unsure ? kDoubtColour : kNameColour);
     g.drawText(juce::String::fromUTF8(span.name.c_str()),
                l.text.withWidth(l.box.getRight() - l.text.getX() - 3.0f),
                juce::Justification::centredLeft, true);

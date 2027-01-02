@@ -36,9 +36,10 @@ public:
   {
     double beatSeconds = 0.0;
     double originProjectSeconds = 0.0;
+    int beatsPerBar = 4;
     bool operator==(const Grid &o) const
     {
-      return beatSeconds == o.beatSeconds && originProjectSeconds == o.originProjectSeconds;
+      return beatSeconds == o.beatSeconds && originProjectSeconds == o.originProjectSeconds && beatsPerBar == o.beatsPerBar;
     }
     bool operator!=(const Grid &o) const { return !(*this == o); }
   };

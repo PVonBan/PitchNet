@@ -131,6 +131,10 @@ public:
   // Notes are named by their keys in the project's edits: an analysis note's
   // index, or a copy's key (polyphonic::isCopyKey, below -1). -1 is no note.
 
+  /** The stretches of the take that are in the song (a trimmed clip's), in its seconds: notes that play in none of them are
+   *  neither drawn nor edited. None given: the whole take. */
+  void setWindows(std::vector<juce::Range<double>> stretches) { windows = std::move(stretches); }
+
   /** The note under a world-space point (where its edit puts it), or -1. */
   int noteAt(float worldX, float worldY);
   /** True over either end of a note that can be stretched (for the cursor). */
@@ -154,6 +158,10 @@ public:
    *  deleted one back (as Delete does). True if a note was hit. */
   bool mouseDoubleClick(float worldX, float worldY);
   bool isDragging() const { return drag != Drag::none && drag != Drag::preview; }
+  /** How far the running drag has moved the pitch of the note held, in semitones. */
+  float getDraggedSemitones() const;
+  /** The running drag has changed something (else it is a click so far). */
+  bool hasDragMoved() const { return dragMoved; }
   /** The notes a running drag is editing (empty otherwise), for live audition. */
   std::vector<int> getDraggedNotes() const;
 
@@ -412,6 +420,7 @@ private:
   AssignTarget assignTarget;
 
   std::optional<juce::Colour> outlineColour;
+  std::vector<juce::Range<double>> windows;
   CoordinateMapper *coordMapper = nullptr;
   Project *project = nullptr;
 
