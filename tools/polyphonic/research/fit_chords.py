@@ -298,6 +298,7 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser()
     p.add_argument('--data', required=True)
     p.add_argument('--work', required=True)
+    p.add_argument('--suffix', default='', help="the detector's notes to use (evaluate_guitarset.py detect --suffix)")
     p.add_argument('--search', action='store_true')
     p.add_argument('--random', type=float, default=.5, help='weight of the random chords in the tables')
     p.add_argument('--held', action='store_true')
@@ -308,7 +309,7 @@ if __name__ == '__main__':
         ref = [(s, e, gs.parse(v)) for s, e, v in info[n][1][1]]
         which = gs.split_of(n)
         g = gs.grid(info[n][2])
-        POOL.setdefault('heard ' + which, []).append((read(Path(a.work, 'notes-mic', n + '.txt')), ref, g))
+        POOL.setdefault('heard ' + which, []).append((read(Path(a.work, 'notes-mic' + a.suffix, n + '.txt')), ref, g))
         POOL.setdefault('true ' + which, []).append((read(Path(a.work, 'truth', n + '.txt')), ref, g))
     POOL['random'] = list(random_takes(np.random.default_rng(1), 60))
     for k, kinds, melody, wrong in NAMED:
