@@ -505,7 +505,8 @@ saying less beside a bass (worse on the takes held back).
 
 In an ARA host the plug-in looks once a second for a bass among the other tracks that have PitchNet (`publishAraBassLine`, `Models/BassLine.h`): a
 track with "bass" in its name, or else the lowest one, if it plays below B2 for more than half of its time, analysed as a voice or as chords,
-with its edits. Changing it, moving its clip or taking it away reads the chords again.
+with its edits, as the clip tells them to the host (drum hits are left out; a saved clip nobody has opened yet is read for a track called a
+bass). Changing it, moving its clip or taking it away reads the chords again.
 
 With every note known the full name comes to 74 %: the annotation names every note in passing. Without a tempo: root 80 %, major / minor
 87 %. From random known notes (`research/chord_names.cpp`): common chords 98 %, under a melody 94 % (85 % before), inversions 87 % (83 %),

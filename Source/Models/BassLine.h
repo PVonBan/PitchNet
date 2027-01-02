@@ -77,6 +77,13 @@ inline bool isBass(const std::vector<polyphonic::ChordNote> &notes)
   return all >= kLeastSeconds && middle(notes) < kLowestTop;
 }
 
+/** Whether two lines are the same notes. */
+inline bool same(const std::vector<polyphonic::ChordNote> &a, const std::vector<polyphonic::ChordNote> &b)
+{
+  return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const auto &x, const auto &y)
+                    { return x.startSeconds == y.startSeconds && x.endSeconds == y.endSeconds && x.midi == y.midi && x.gain == y.gain; });
+}
+
 /** A clip's notes where they sound in the song: only its own stretch [from, from + length) of the recording, which starts at `at`. */
 inline void place(std::vector<polyphonic::ChordNote> notes, double from, double length, double at, double speed, std::vector<polyphonic::ChordNote> &out)
 {

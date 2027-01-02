@@ -93,6 +93,7 @@ public:
       }
       projectArchive = sourceModification->projectArchive;
       publishedNotes = sourceModification->publishedNotes;
+      publishedDrums = sourceModification->publishedDrums.load();
     }
   }
 
@@ -153,6 +154,10 @@ public:
     const juce::SpinLock::ScopedLockType lock(processedAudioLock);
     return publishedNotes;
   }
+
+  // Whether the published notes are drum hits: their pitches are keys then.
+  void setPublishedDrums(bool drums) const { publishedDrums = drums; }
+  bool arePublishedNotesDrums() const { return publishedDrums; }
 
   void clearProjectArchive() const {
     const juce::SpinLock::ScopedLockType lock(processedAudioLock);
@@ -341,6 +346,7 @@ private:
   mutable juce::uint64 packedHash = 0;
   mutable float packedGain = 1.0f;
   mutable std::vector<pitchnet::ara::PublishedNote> publishedNotes;
+  mutable std::atomic<bool> publishedDrums{false};
 };
 
 #endif // JucePlugin_Enable_ARA

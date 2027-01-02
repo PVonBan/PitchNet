@@ -98,6 +98,8 @@ private:
     // The bass among the other tracks, if there is one: its notes help to tell
     // the chords of the take on the canvas. Looked for once a second.
     void publishAraBassLine(const juce::ARARegionSequence* activeSequence);
+    // A clip's notes, in its own time; `load`: from its saved project if need be.
+    std::vector<polyphonic::ChordNote> bassNotesOf(PitchNetAudioModification& modification, bool load);
     // ARAEditorView::Listener. When the host selection changes, switch the
     // canvas to the selected region's per-region Project (each region/track is
     // analysed and edited independently). Format-agnostic: works in AAX/VST3/AU.
@@ -123,7 +125,13 @@ private:
     std::pair<double, double> lastFocusedSelectionSpan { 0.0, 0.0 };
     void focusActiveRegionForSelection(bool force);
     bool regionListPublished = false;
-    juce::String lastBassSignature;
+    std::vector<polyphonic::ChordNote> lastBassLine;
+    struct SavedNotes {
+        const Project* project = nullptr;
+        std::uint64_t revision = 0;
+        std::vector<polyphonic::ChordNote> notes;
+    };
+    std::map<juce::String, SavedNotes> savedBassNotes;
     int bassCountdown = 0;
     struct RegionPreviewCacheEntry {
         const Project* project = nullptr;

@@ -4109,6 +4109,8 @@ void PitchNetAudioProcessor::publishAraNotes(
     if (analysis == nullptr && pending == nullptr)
       return; // not read yet: what the host has stays
     const auto &played = analysis != nullptr ? analysis->notes : pending->notes;
+    modification.setPublishedDrums((analysis != nullptr ? analysis->params : pending->params).detectionMode ==
+                                   polyphonic::DetectionMode::Percussive);
     const auto seconds = [&](int frame) {
       return analysis != nullptr
                  ? analysis->frameToSeconds(frame)
@@ -4143,6 +4145,7 @@ void PitchNetAudioProcessor::publishAraNotes(
     }
     return;
   }
+  modification.setPublishedDrums(false);
   for (const auto &note : project->getNotes()) {
     if (note.isRest() || note.getEndFrame() <= note.getStartFrame())
       continue;
