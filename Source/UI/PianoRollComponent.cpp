@@ -990,6 +990,17 @@ void PianoRollComponent::setRegionPreviews(MainViewRegionPreviewList previews)
 
   updateScrollBars();
   repaint();
+
+  // Ticked chord tracks get their note layers now, not with the first edit. (Later: the host's own update is still running.)
+  if (isPolyphonicActive() && regionPreviews &&
+      std::any_of(regionPreviews->begin(), regionPreviews->end(), [](const auto &region) { return region.joined; }))
+    juce::MessageManager::callAsync([safe = juce::Component::SafePointer<PianoRollComponent>(this)] {
+      if (safe != nullptr && !safe->polyDragging() && safe->syncPolyTracks())
+      {
+        safe->pinnedLayer = {};
+        safe->repaint();
+      }
+    });
 }
 
 const MainViewRegionPreview *PianoRollComponent::findActiveRegionPreview() const
@@ -2048,7 +2059,7 @@ std::set<int> PianoRollComponent::selectedKeys() const
       if (!note.isRest() && note.isSelected())
         add(note.getAdjustedMidiNote());
   for (const auto &track : polyTracks)
-    for (const int key : track.layer->getSelection())
+    for (const int key : isAlive(track) ? track.layer->getSelection() : std::set<int>{})
       if (const auto info = track.layer->getNoteInfo(key))
         add(info->midi);
   if (regionPreviews)

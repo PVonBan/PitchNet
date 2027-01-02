@@ -45,9 +45,18 @@ bool PianoRollComponent::syncPolyTracks()
 PolyphonicNoteLayer* PianoRollComponent::polyTrackLayer(const Project* owner) const
 {
   for (const auto& track : polyTracks)
-    if (track.target.project == owner)
+    if (track.target.project == owner && isAlive(track))
       return track.layer.get();
   return nullptr;
+}
+
+// A clip can go while a gesture runs: its layer goes before anything reads its project.
+void PianoRollComponent::dropDeadPolyTracks()
+{
+  for (const auto& track : polyTracks)
+    if (!isAlive(track) && polyGrabbed == track.layer.get())
+      polyGrabbed = polyphonicLayer.get();
+  polyTracks.erase(std::remove_if(polyTracks.begin(), polyTracks.end(), [](const auto& track) { return !isAlive(track); }), polyTracks.end());
 }
 
 // An edit of one take: gathered while a step over several is open.
@@ -220,6 +229,7 @@ bool PianoRollComponent::polyDragging() const
 
 void PianoRollComponent::polyMouseDrag(float worldX, float worldY, const juce::ModifierKeys& mods)
 {
+  dropDeadPolyTracks();
   const auto each = [&](PolyphonicNoteLayer& layer, double zero) {
     if (polyGrabbed == nullptr || polyGrabbed == &layer)
       layer.mouseDrag(worldX - static_cast<float>(zero * pixelsPerSecond), worldY, mods);
@@ -243,6 +253,7 @@ void PianoRollComponent::polyMouseDrag(float worldX, float worldY, const juce::M
 
 void PianoRollComponent::polyMouseUp()
 {
+  dropDeadPolyTracks();
   if (polyTracks.empty() || polyGrabbed == nullptr)
   {
     polyphonicLayer->mouseUp();

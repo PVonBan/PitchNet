@@ -1974,8 +1974,7 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
   // timeline finishCapturePolyphonicRestore under the empty key).
   if (const auto take = projectToRender.getPolyphonicTake();
       take != nullptr && take->restoring)
-    polyphonicRenderAfterRestore.insert(target != nullptr ? targetKey
-                                                          : activeRegionKey);
+    polyphonicRenderAfterRestore[target != nullptr ? targetKey : activeRegionKey] = target;
 
   auto *backendProject = controller->getProject();
   if (!backendProject)
@@ -4464,8 +4463,14 @@ void PitchNetAudioProcessor::finishPolyphonicAraRestore(
   if (onCanvas)
     if (auto *component = mainComponent->getComponent())
       component->repaint();
-  if (polyphonicRenderAfterRestore.erase(regionKey) > 0 && onCanvas)
-    requestPluginProjectRender(*project);
+  if (const auto it = polyphonicRenderAfterRestore.find(regionKey); it != polyphonicRenderAfterRestore.end()) {
+    auto *modification = it->second;
+    polyphonicRenderAfterRestore.erase(it);
+    if (onCanvas)
+      requestPluginProjectRender(*project);
+    else if (modification != nullptr)
+      requestPluginProjectRender(*project, modification); // a ticked track's clip
+  }
 }
 
 bool PitchNetAudioProcessor::araRegionProjectAppearsToCover(

@@ -767,6 +767,8 @@ private:
   bool polyStepOpen = false, polyGrabbedAdditive = false;
   PolyphonicNoteLayer* polyGrabbed = nullptr; // whose note the pointer holds; none: a box over all
   bool syncPolyTracks();
+  static bool isAlive(const PolyTrack& track) { return !track.target.isValid || track.target.isValid(); }
+  void dropDeadPolyTracks();
   double polyTrackZero(const PolyTrack& track) const;
   PolyphonicNoteLayer* polyTrackLayer(const Project* owner) const;
   void polyEdited(Project* owner, const PolyphonicNoteLayer::Edits& before, const PolyphonicNoteLayer::Edits& after, const juce::String& name);

@@ -646,7 +646,8 @@ private:
   std::unique_ptr<juce::ThreadPool> polyphonicRestorePool;
   std::shared_ptr<std::atomic<bool>> polyphonicRestoreCancel =
       std::make_shared<std::atomic<bool>>(false);
-  std::set<juce::String> polyphonicRenderAfterRestore;
+  // (the modification: a clip that is not on the canvas; its araRegions entry goes before it does)
+  std::map<juce::String, PitchNetAudioModification *> polyphonicRenderAfterRestore;
 
   // Non-ARA capture (Stage 2A): decoupled controller
   std::shared_ptr<NonAraCaptureController> captureController =
