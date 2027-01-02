@@ -371,14 +371,18 @@ void scoreChords(const Stretch& stretch, bool whole, double* out)
 }
 
 /** The chord a whole stretch plays; `margin`: how much worse the best chord on another root, or with another third, explains it. */
-Chord nameStretch(const Stretch& stretch, double* margin = nullptr, double* fit = nullptr)
+Chord nameStretch(const Stretch& stretch, double* margin = nullptr, double* fit = nullptr, const std::vector<double>* more = nullptr)
 {
     Chord chord;
     if (stretch.bass < 0)
         return chord;
     std::vector<double> score(templates().size() * 12);
     scoreChords(stretch, true, score.data());
-    const auto best = static_cast<size_t>(std::max_element(score.begin(), score.end()) - score.begin());
+    // (`more`: what other places say; how sure the reading is stays with this one)
+    auto all = score;
+    for (size_t i = 0; more != nullptr && i < all.size(); ++i)
+        all[i] += (*more)[i];
+    const auto best = static_cast<size_t>(std::max_element(all.begin(), all.end()) - all.begin());
     chord.root = static_cast<int>(best % 12);
     chord.intervals = templates()[best / 12].quality->intervals;
     // another chord tone in the bass is an inversion; a bass outside the chord is left out of its name
@@ -403,6 +407,92 @@ Chord nameStretch(const Stretch& stretch, double* margin = nullptr, double* fit 
     if (fit != nullptr)
         *fit = score[best];
     return chord;
+}
+
+// 0 share of a repeat's evidence, 1 how far it is a mean, 2 likeness from which a repeat counts, 3 bars compared either side, 4 repeats used, 5 share in the whole reading, 6 nearest lag (bars)
+static const std::array<double, 7> REP = []
+{
+    std::array<double, 7> v{ 0, 0, 0.8, 1, 3, 0, 2 };
+    if (const char* e = std::getenv("REP")) std::sscanf(e, "%lf,%lf,%lf,%lf,%lf,%lf,%lf", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]);
+    return v;
+}();
+using Repeats = std::vector<std::vector<std::pair<int, double>>>;
+
+/** Where else the take plays what it plays at each slice: lags of whole bars, how alike (0 to 1). */
+Repeats repeats(const Slices& slices, int bar)
+{
+    const int T = static_cast<int>(slices.size());
+    Repeats out(slices.size());
+    if (bar <= 0 || (REP[0] <= 0.0 && REP[5] <= 0.0))
+        return out;
+    std::vector<std::array<double, 12>> tone(slices.size());
+    for (size_t t = 0; t < slices.size(); ++t)
+    {
+        auto& v = tone[t];
+        v.fill(0.0);
+        for (const auto& n : slices[t])
+            v[static_cast<size_t>(n.pc)] += n.own >= static_cast<int>(t) ? n.struck : 0.5 * n.held;
+        double sum = 0.0;
+        for (auto& x : v)
+            sum += x;
+        for (auto& x : v)
+            x = sum > 0.0 ? std::sqrt(x / sum) : 0.0;         // (its dot product with another: 1 for the same)
+    }
+    const int reach = static_cast<int>(REP[3] * bar);
+    for (int lag = static_cast<int>(REP[6]) * bar; lag < T; lag += bar)
+    {
+        std::vector<double> sum(static_cast<size_t>(T - lag) + 1, 0.0);
+        for (int t = 0; t + lag < T; ++t)
+        {
+            double d = 0.0;
+            for (size_t i = 0; i < 12; ++i)
+                d += tone[static_cast<size_t>(t)][i] * tone[static_cast<size_t>(t + lag)][i];
+            sum[static_cast<size_t>(t) + 1] = sum[static_cast<size_t>(t)] + d;
+        }
+        for (int t = 0; t + lag < T; ++t)
+        {
+            const int a = std::max(0, t - reach), b = std::min(T - lag, t + reach + 1);
+            const double alike = (sum[static_cast<size_t>(b)] - sum[static_cast<size_t>(a)]) / (2 * reach + 1);
+            if (alike > REP[2])
+            {
+                const double w = (alike - REP[2]) / (1.0 - REP[2]);
+                out[static_cast<size_t>(t)].push_back({ lag, w });
+                out[static_cast<size_t>(t + lag)].push_back({ -lag, w });
+            }
+        }
+    }
+    for (auto& v : out)
+    {
+        std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+        if (v.size() > static_cast<size_t>(REP[4]))
+            v.resize(static_cast<size_t>(REP[4]));
+    }
+    return out;
+}
+
+/** What the repeats of a stretch say about its chord. */
+std::vector<double> elsewhere(const Slices& slices, const Repeats& again, size_t from, size_t to)
+{
+    std::map<int, double> lags;
+    for (size_t t = from; t < to; ++t)
+        for (const auto& [lag, w] : again[t])
+            lags[lag] += w / static_cast<double>(to - from);
+    std::vector<double> sum;
+    for (const auto& [lag, w] : lags)
+    {
+        const int a = static_cast<int>(from) + lag, b = static_cast<int>(to) + lag;
+        if (REP[5] <= 0.0 || a < 0 || b > static_cast<int>(slices.size()))
+            continue;
+        const auto stretch = readStretch(slices, static_cast<size_t>(a), static_cast<size_t>(b));
+        if (stretch.bass < 0)
+            continue;
+        std::vector<double> there(templates().size() * 12);
+        scoreChords(stretch, true, there.data());
+        sum.resize(there.size(), 0.0);
+        for (size_t i = 0; i < there.size(); ++i)
+            sum[i] += REP[5] * w * there[i];
+    }
+    return sum;
 }
 
 double totalOf(const std::vector<Share>& slice)
@@ -508,10 +598,11 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const C
         const long long beat = firstBeat + static_cast<long long>(t) * beatsPerSlice;
         return cost + options.changeCost * (beat % 2 != 0 ? chordModel::kOff : beat % 4 != 0 ? chordModel::kHalf : 0.0);
     };
-    std::vector<double> score(numStates, 0.0), emission(numStates);
+    std::vector<double> score(numStates, 0.0), all(T * numStates);
     std::vector<std::uint16_t> back(T * numStates, 0);
     for (size_t t = 0; t < T; ++t)
     {
+        std::vector<double> emission(numStates);
         const auto stretch = readStretch(slices, t, t + 1);
         if (stretch.bass < 0 || totalOf(slices[t]) <= silent)
         {
@@ -529,6 +620,23 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const C
                 emission[none] = kNoneSingle * chordModel::kCost;
             }
         }
+        std::copy(emission.begin(), emission.end(), all.begin() + static_cast<std::ptrdiff_t>(t * numStates));
+    }
+    const auto again = repeats(slices, grid && beatsPerSlice > 0 ? std::max(1, options.beatsPerBar / beatsPerSlice) : 0);
+    for (size_t t = 0; t < T; ++t)
+    {
+        const double* const own = all.data() + t * numStates;
+        std::vector<double> emission(own, own + numStates);
+        double with = 1.0;
+        for (const auto& [lag, weight] : again[t])
+        {
+            const double* const there = all.data() + static_cast<size_t>(static_cast<int>(t) + lag) * numStates;
+            for (size_t k = 0; k < numStates; ++k)
+                emission[k] += REP[0] * weight * there[k];
+            with += REP[1] * REP[0] * weight;
+        }
+        for (auto& e : emission)
+            e /= with;
         const auto top = static_cast<size_t>(std::max_element(score.begin(), score.end()) - score.begin());
         const double change = score[top] - (t > 0 ? changeCost(t) : 0.0);
         for (size_t k = 0; k < numStates; ++k)
@@ -557,13 +665,15 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const C
         if (path[t] != none)
         {
             Run run{t, u, {}};
-            run.chord = nameStretch(readStretch(slices, t, u), &run.margin, &run.fit);
+            const auto more = elsewhere(slices, again, t, u);
+            run.chord = nameStretch(readStretch(slices, t, u), &run.margin, &run.fit, more.empty() ? nullptr : &more);
             if (!runs.empty() && runs.back().to == t && runs.back().chord.root == run.chord.root
                 && runs.back().chord.intervals == run.chord.intervals)
             {
                 // the same chord twice is one chord
                 run.from = runs.back().from;
-                run.chord = nameStretch(readStretch(slices, run.from, u), &run.margin, &run.fit);
+                const auto both = elsewhere(slices, again, run.from, u);
+                run.chord = nameStretch(readStretch(slices, run.from, u), &run.margin, &run.fit, both.empty() ? nullptr : &both);
                 runs.pop_back();
             }
             if (!run.chord.isNone())
