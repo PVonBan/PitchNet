@@ -136,6 +136,7 @@ static void together(bool chordsActive)
     const int shift = juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::shiftModifier;
     const auto lit = [&](int key) { return r.roll.selectedKeys().count(key) == 1; };
 
+    CHECK(r.roll.onlyChordTracks());       // no lead and part tools without a second vocal track
     // Select All and the keys: both, one undo, each rendered
     if (chordsActive) r.roll.selectAllPolyphonicNotes();
     else { r.voice.selectAllNotes(); r.roll.selectAllTogether(); }

@@ -146,6 +146,22 @@ void PianoRollComponent::forPolyphonicTracks(const std::function<void(Polyphonic
   repaint();
 }
 
+bool PianoRollComponent::onlyChordTracks() const
+{
+  if (isPolyphonicActive())
+    return true;
+  bool chords = false;
+  if (regionPreviews)
+    for (const auto& region : *regionPreviews)
+      if (region.joined && region.project)
+      {
+        if (!region.project->isPolyphonic())
+          return false;
+        chords = true;
+      }
+  return chords;
+}
+
 bool PianoRollComponent::anyPolyTrackSelection() const
 {
   return std::any_of(polyTracks.begin(), polyTracks.end(), [](const auto& track) { return isAlive(track) && !track.layer->getSelection().empty(); });

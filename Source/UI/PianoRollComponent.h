@@ -598,6 +598,8 @@ public:
   void forPolyphonicTracks(const std::function<void(PolyphonicNoteLayer &, double zero)> &f,
                            const std::function<void()> &lines = {}); // `lines`: what the ticked vocal tracks do in the same step
   bool anyPolyphonicSelection();
+  /** Lead and part tools have nothing to work on: a chord track is the active one, or only chord tracks are ticked with it. */
+  bool onlyChordTracks() const;
   std::set<int> selectedKeys() const;
   /** Every note of the active take and the ticked ones between the times (project seconds) moves from the chords it plays to `to`. */
   void retuneChordSpan(double startSeconds, double endSeconds,
