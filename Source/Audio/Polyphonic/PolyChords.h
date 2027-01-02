@@ -94,9 +94,14 @@ struct ChordOptions
     int beatsPerBar = 4;        // in 4, chords change on the strong beats more readily
 };
 
-/** The take's chords, in time order; spans without a chord are left out. */
+/**
+ * The take's chords, in time order; spans without a chord are left out. `bassLine`: what a bass plays on another track, in the
+ * take's time. It is evidence for the chords' roots and for where they change (PolyBassModel.h), not a part of them: a chord's
+ * `bass` stays the take's own lowest note.
+ */
 std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes,
-                                    const ChordOptions& options = {});
+                                    const ChordOptions& options = {},
+                                    const std::vector<ChordNote>& bassLine = {});
 
 /**
  * The chord each span between neighbouring `boundaries` (ascending, seconds)
@@ -104,7 +109,8 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes,
  * chord track once the user has split or merged its chords. One span per pair
  * of neighbours, in order; a span that plays no chord has none (empty name).
  */
-std::vector<ChordSpan> chordsOver(const std::vector<ChordNote>& notes, const std::vector<double>& boundaries);
+std::vector<ChordSpan> chordsOver(const std::vector<ChordNote>& notes, const std::vector<double>& boundaries,
+                                  const std::vector<ChordNote>& bassLine = {});
 
 /**
  * The take's active notes as chord recognition sees them, with their edits:

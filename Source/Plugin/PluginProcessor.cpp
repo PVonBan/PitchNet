@@ -3124,9 +3124,9 @@ std::unique_ptr<Project> PitchNetAudioProcessor::copyAraRegionProject(
              ? std::make_unique<Project>(*it->second.project) : nullptr;
 }
 
-const Project *PitchNetAudioProcessor::getAraProjectForPreview(
+const Project *PitchNetAudioProcessor::getAraProjectNotes(
     PitchNetAudioModification *modification, std::uint64_t &revision,
-    bool &fromCanvas) {
+    bool &fromCanvas, bool restore) {
   revision = 0;
   fromCanvas = false;
   if (modification == nullptr)
@@ -3142,7 +3142,7 @@ const Project *PitchNetAudioProcessor::getAraProjectForPreview(
   // and restored inactive regions can therefore have an archive but no entry
   // in this processor's project cache. Read their edit shell without changing
   // selection or launching analysis. Active analysis owns its own completion.
-  if ((it == araRegions.end() || !it->second.project) &&
+  if (restore && (it == araRegions.end() || !it->second.project) &&
       modificationKey != activeRegionKey) {
     juce::MemoryBlock archive;
     if (modification->copyProjectArchive(archive)) {
@@ -3152,6 +3152,17 @@ const Project *PitchNetAudioProcessor::getAraProjectForPreview(
   }
   if (it == araRegions.end() || !it->second.project)
     return nullptr;
+  revision = it->second.revision;
+  return it->second.project.get();
+}
+
+const Project *PitchNetAudioProcessor::getAraProjectForPreview(
+    PitchNetAudioModification *modification, std::uint64_t &revision,
+    bool &fromCanvas) {
+  const auto *found = getAraProjectNotes(modification, revision, fromCanvas, true);
+  if (found == nullptr || fromCanvas)
+    return found;
+  const auto it = araRegions.find(pitchnetModificationKey(*modification));
 
   // Host-backed project archives omit waveforms. The separately saved render
   // supplies the inactive edited waveform without reading the source or
@@ -4098,6 +4109,8 @@ void PitchNetAudioProcessor::publishAraNotes(
     if (analysis == nullptr && pending == nullptr)
       return; // not read yet: what the host has stays
     const auto &played = analysis != nullptr ? analysis->notes : pending->notes;
+    modification.setPublishedDrums((analysis != nullptr ? analysis->params : pending->params).detectionMode ==
+                                   polyphonic::DetectionMode::Percussive);
     const auto seconds = [&](int frame) {
       return analysis != nullptr
                  ? analysis->frameToSeconds(frame)
@@ -4132,6 +4145,7 @@ void PitchNetAudioProcessor::publishAraNotes(
     }
     return;
   }
+  modification.setPublishedDrums(false);
   for (const auto &note : project->getNotes()) {
     if (note.isRest() || note.getEndFrame() <= note.getStartFrame())
       continue;

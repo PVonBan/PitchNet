@@ -1,5 +1,6 @@
 // Several chord tracks edited together (PianoRollPolyTracks.cpp): a chord retuned in all of them, notes picked, moved, boxed, leveled,
 // timed and undone across takes, a trimmed clip's hidden notes left alone, a clip gone since. PICTURE=<png> keeps what is drawn.
+#include "../Source/Models/BassLine.h"
 #include "../Source/UI/PianoRollComponent.h"
 #include "../Source/Undo/PitchUndoManager.h"
 #include "TestAssert.h"
@@ -189,6 +190,51 @@ int main()
         roll.selectAllPolyphonicNotes();
         juce::FileOutputStream stream{juce::File(to)};
         juce::PNGImageFormat().writeImageToStream(roll.createComponentSnapshot(roll.getLocalBounds()), stream);
+    }
+
+    // a bass on a third track: which notes it has, in whichever mode it was analysed, where they sound in the song ...
+    {
+        Project sung, chords, drums;
+        const auto frame = [](double seconds) { return juce::roundToInt(seconds * SAMPLE_RATE / HOP_SIZE); };
+        sung.getNotes().push_back(Note(frame(0.0), frame(2.0), 33.0f));
+        sung.getNotes().push_back(Note(frame(2.0), frame(4.0), 41.0f));
+        sung.getNotes().back().setPitchOffset(-3.0f);
+        fill(chords, {{33, 0, 2}, {41, 2, 4}}, 4);
+        chords.setPolyphonicEdits({{1, [] { polyphonic::NoteEdit e; e.semitones = -3.0f; return e; }()}});
+        for (const auto* p : {&sung, &chords})
+        {
+            const auto line = bassline::notesOf(*p);
+            CHECK(line.size() == 2 && juce::roundToInt(line[0].midi) == 33 && juce::roundToInt(line[1].midi) == 38);
+            CHECK(bassline::isBass(line));
+            // the clip: its seconds 1 to 3.5, at 10 in the song, played at half the speed
+            std::vector<polyphonic::ChordNote> placed;
+            bassline::place(line, 1.0, 2.5, 10.0, 2.0, placed);
+            CHECK(placed.size() == 2 && std::abs(placed[0].startSeconds - 10.0) < 0.02 && std::abs(placed[0].endSeconds - 12.0) < 0.05);
+            CHECK(std::abs(placed[1].startSeconds - 12.0) < 0.05 && std::abs(placed[1].endSeconds - 15.0) < 0.05);
+        }
+        CHECK(!bassline::isBass(bassline::notesOf(one)) && !bassline::isBass(bassline::notesOf(drums)));
+    }
+    // ... and the chord lane reads the take with it: G A C E over an A, then the same over a C, wherever the clip lies
+    {
+        Project open;
+        fill(open, {{55, 0, 2}, {57, 0, 2}, {60, 0, 2}, {64, 0, 2}, {55, 2, 4}, {59, 2, 4}, {62, 2, 4}, {67, 2, 4}}, 4);
+        PianoRollComponent lane;
+        lane.setSize(1200, 800);
+        lane.setProject(&open);
+        lane.setTimelineDisplayOffset(7.0);
+        const auto line = [](int root) {
+            std::vector<polyphonic::ChordNote> notes(2);
+            notes[0].startSeconds = 7.0; notes[0].endSeconds = 9.0; notes[0].midi = static_cast<float>(root);
+            notes[1].startSeconds = 9.0; notes[1].endSeconds = 11.0; notes[1].midi = 31.0f;
+            return notes;
+        };
+        for (int root : {33, 36, 33})
+        {
+            lane.setBassLine(line(root));
+            const auto chords = lane.getChords().shown;
+            CHECK(chords.size() == 2 && chords[0].chord.root == root % 12 && chords[1].chord.root == 7);
+        }
+        lane.setProject(nullptr);
     }
 
     // a clip gone since: the undo brings back the one that is there

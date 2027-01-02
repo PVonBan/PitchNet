@@ -208,12 +208,12 @@ def doubts(comp, info, found):
 
 
 def track(a, jobs):
-    """Run chord_track on (notes, beat, origin) jobs; the chords of each."""
+    """Run chord_track on (notes, beat, origin[, bass line]) jobs; the chords of each."""
     tmp = Path(a.work, 'track-' + str(os.getpid()))
     tmp.mkdir(parents=True, exist_ok=True)
     parts = [[] for _ in range(a.jobs)]
-    for i, (notes, beat, origin) in enumerate(jobs):
-        parts[i % a.jobs].append(f'{notes} {tmp / str(i)} {beat:.9f} {origin:.9f}\n')
+    for i, (notes, beat, origin, *bass) in enumerate(jobs):
+        parts[i % a.jobs].append(f'{notes} {tmp / str(i)} {beat:.9f} {origin:.9f} {bass[0] if bass else ""}\n')
 
     def run(k):
         (tmp / f'jobs{k}').write_text(''.join(parts[k]))

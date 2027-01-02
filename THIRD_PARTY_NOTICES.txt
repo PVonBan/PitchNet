@@ -307,3 +307,12 @@ Guitar Transcription", ISMIR 2018. https://zenodo.org/records/3371780
 Creative Commons Attribution 4.0 International
 (https://creativecommons.org/licenses/by/4.0/). Changes: retuned, filtered and
 mixed for training.
+
+--------------------------------------------------------------------------------
+Weimar Jazz Database (the six figures in
+Source/Audio/Polyphonic/PolyBassModel.h were counted in it; no part of the
+database is included)
+--------------------------------------------------------------------------------
+M. Pfleiderer, K. Frieler, J. Abesser, W.-G. Zaddach, B. Burkhart (eds.),
+"Inside the Jazzomat", Schott Campus 2017. https://jazzomat.hfm-weimar.de
+Open Database License 1.0 (https://opendatacommons.org/licenses/odbl/1-0/).

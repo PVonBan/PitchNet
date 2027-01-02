@@ -481,7 +481,8 @@ std::uint16_t PianoRollComponent::retuneChordIn(Project& owner, double zero, dou
     options.beatSeconds = grid.beatSeconds;
     options.gridOriginSeconds = grid.originProjectSeconds - zero;
     options.beatsPerBar = grid.beatsPerBar;
-    spans = polyphonic::detectChords(polyphonic::chordNotes(*take->analysis, nullptr, &after), options);
+    spans = polyphonic::detectChords(polyphonic::chordNotes(*take->analysis, nullptr, &after), options,
+                                     chordLane->bassLineFrom(projectToTimeline(zero)));
   }
   std::uint16_t missing = 0;
   // Each detected chord in the span maps its own tones to the new chord.

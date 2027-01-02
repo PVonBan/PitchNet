@@ -629,6 +629,12 @@ public:
     syncChordLaneVisibility(); // the plug-in shows the lane only with them
     repaint();
   }
+  /** What a bass plays on another track, in host timeline seconds: it helps to tell the take's chords. */
+  void setBassLine(std::vector<polyphonic::ChordNote> timelineNotes)
+  {
+    chordLane->setBassLine(std::move(timelineNotes));
+    repaint();
+  }
   /** Whether the chord track is shown (a polyphonic take, with the side
    *  panel's Show Chord Track on). */
   bool isChordLaneVisible() const { return coordMapper->isChordLaneVisible(); }

@@ -2,6 +2,7 @@
 #include "../Utils/Localization.h"
 #include "../UI/ChordLink.h"
 #include "HostCompatibility.h"
+#include "../Models/BassLine.h"
 #include "../Models/PolyphonicTake.h"
 #include "../Models/Project.h"
 #include "../Utils/AppLogger.h"
@@ -1034,6 +1035,14 @@ void PitchNetAudioProcessorEditor::refreshAraRegionList() {
   audioProcessor.updateAraTrackAnalysisQueue(regions);
   publishAraRegionPreviews(regions, entries, activeSelector);
   publishAraTrackList(regions, entries, activeSelector);
+  if (--bassCountdown <= 0) {
+    bassCountdown = kRegionListRefreshHz;
+    const juce::ARARegionSequence *active = nullptr;
+    for (size_t i = 0; i < regions.size() && i < entries.size(); ++i)
+      if (entries[i].key == activeSelector)
+        active = regions[i]->getRegionSequence();
+    publishAraBassLine(active);
+  }
 
   juce::String signature = activeSelector;
   for (const auto &entry : entries)
@@ -1325,6 +1334,67 @@ std::vector<double> PitchNetAudioProcessorEditor::hitsOfAraTrack(const juce::Str
   }
   std::sort(hits.begin(), hits.end());
   return hits;
+}
+
+void PitchNetAudioProcessorEditor::publishAraBassLine(const juce::ARARegionSequence *activeSequence) {
+  auto *canvas = mainView->getProject();
+  auto *editorView = getARAEditorView();
+  auto *docController = editorView != nullptr ? editorView->getDocumentController() : nullptr;
+  auto *document = docController != nullptr ? static_cast<juce::ARADocument *>(docController->getDocument()) : nullptr;
+  if (activeSequence == nullptr || document == nullptr || canvas == nullptr || !canvas->isPolyphonic())
+    return;
+
+  // The track called a bass, or else the lowest one, if it plays as low as a bass does.
+  std::vector<polyphonic::ChordNote> best;
+  bool bestNamed = false;
+  for (auto *sequence : document->getRegionSequences<juce::ARARegionSequence>()) {
+    if (sequence == nullptr || sequence == activeSequence)
+      continue;
+    const bool named = sequence->getName() != nullptr && juce::String::fromUTF8(sequence->getName()).containsIgnoreCase("bass");
+    if (bestNamed && !named)
+      continue;
+    std::vector<polyphonic::ChordNote> notes;
+    for (auto *region : sequence->getPlaybackRegions<juce::ARAPlaybackRegion>())
+      if (auto *modification = region != nullptr ? region->getAudioModification<PitchNetAudioModification>() : nullptr) {
+        const double length = region->getDurationInAudioModificationTime();
+        bassline::place(bassNotesOf(*modification, named), region->getStartInAudioModificationTime(), length, region->getStartInPlaybackTime(),
+                        length > 0.0 ? region->getDurationInPlaybackTime() / length : 1.0, notes);
+      }
+    if (bassline::isBass(notes) && (best.empty() || (named && !bestNamed) || bassline::middle(notes) < bassline::middle(best))) {
+      best = std::move(notes);
+      bestNamed = named;
+    }
+  }
+  if (bassline::same(best, lastBassLine))
+    return;
+  lastBassLine = best;
+  mainView->updateBassLine(std::move(best));
+}
+
+std::vector<polyphonic::ChordNote> PitchNetAudioProcessorEditor::bassNotesOf(PitchNetAudioModification &modification, bool load) {
+  // What the clip has told the host it plays: any track's, whichever instance of the plug-in it is open in.
+  if (const auto published = modification.copyPublishedNotes(); !published.empty()) {
+    std::vector<polyphonic::ChordNote> notes;
+    if (!modification.arePublishedNotesDrums())
+      for (const auto &n : published) {
+        polyphonic::ChordNote note;
+        note.startSeconds = n.startSec;
+        note.endSeconds = n.endSec;
+        note.midi = static_cast<float>(n.pitch);
+        notes.push_back(std::move(note));
+      }
+    return notes;
+  }
+  // A saved one nobody has opened yet has told nothing: loaded for a track that is called a bass.
+  std::uint64_t revision = 0;
+  bool fromCanvas = false;
+  const auto *project = audioProcessor.getAraProjectNotes(&modification, revision, fromCanvas, load);
+  if (project == nullptr)
+    return {};
+  auto &kept = savedBassNotes[pitchnetModificationKey(modification)];
+  if (kept.project != project || kept.revision != revision)
+    kept = {project, revision, bassline::notesOf(*project)};
+  return kept.notes;
 }
 
 void PitchNetAudioProcessorEditor::publishAraTrackList(
