@@ -40,7 +40,8 @@ def tinysol(root, work):
         for f in sorted(Path(root, 'tinysol', 'data').glob('*.parquet')):
             for b in pq.ParquetFile(f).iter_batches(64):
                 for r in b.to_pylist():
-                    m = re.search(r'-([A-G]#?)(\d)-(pp|mf|ff)-', os.path.basename(r['path']))
+                    m = re.search(r'-([A-G]#?)(\d)-(pp?|m[pf]|ff?)-', os.path.basename(r['path']))
+                    if not m: print('left out', r['path']); continue
                     x, sr = sf.read(io.BytesIO(r['audio']['bytes'])); x = x if x.ndim == 1 else x.mean(1)
                     by[r['instrument'], m[3], r['fold']].append((12 * (int(m[2]) + 1) + 'C C# D D# E F F# G G# A A# B'.split().index(m[1]), x.astype(np.float32), sr))
         rows = []
