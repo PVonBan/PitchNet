@@ -559,6 +559,18 @@ float bodyLevel(const std::vector<float>& body, double semitones, double hold, d
     return after > 0.0 ? static_cast<float>(std::clamp(std::sqrt(before / after), 0.25, 4.0)) : 1.0f;
 }
 
+float bodyLevel(const std::vector<float>& body, double semitones, double hold, double formant, const std::vector<std::pair<double, double>>& partials)
+{
+    double before = 0.0, after = 0.0;
+    for (const auto& [hz, power] : partials)
+    {
+        const double g = bodyGain(body, hz, semitones, hold, formant);
+        before += power;
+        after += power * g * g;
+    }
+    return before > 0.0 && after > 0.0 ? static_cast<float>(std::clamp(std::sqrt(before / after), 0.25, 4.0)) : bodyLevel(body, semitones, hold, formant);
+}
+
 void buildMasks(const Context& ctx, const std::vector<Candidate>& notes, Analysis& out,
                 const std::function<void(float)>& progress)
 {

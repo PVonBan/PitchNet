@@ -130,10 +130,10 @@ int slideLength(const std::vector<float>& curve) {
     std::nth_element(after.begin(), after.begin() + static_cast<std::ptrdiff_t>(after.size() / 2), after.end());
     const float place = after[after.size() / 2];
     const float first = away(0, place);
-    const float near = std::max(0.05f, 0.05f * std::abs(first));
+    const float close = std::max(0.05f, 0.05f * std::abs(first));
     int at = 0;
     for (; at < longest; ++at)
-      if (const float d = away(at, place); std::abs(d) <= near || (d > 0.0f) != (first > 0.0f))
+      if (const float d = away(at, place); std::abs(d) <= close || (d > 0.0f) != (first > 0.0f))
         break;
     if (at >= longest)
       return std::min(longest, frames(0.12));

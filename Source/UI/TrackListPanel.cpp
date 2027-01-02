@@ -227,7 +227,18 @@ bool TrackListPanel::keyPressed(const juce::KeyPress& key)
 
 void TrackListPanel::setChordTracks(bool chords)
 {
+    if (chordTracks == chords)
+        return;
+    const int height = getPreferredHeight();
     chordTracks = chords;
+    updatePinButtons();
+    if (getPreferredHeight() != height)
+    {
+        resized();
+        if (onPreferredHeightChanged)
+            onPreferredHeightChanged();
+    }
+    repaint();
 }
 
 void TrackListPanel::setUseDawTrackColour(bool use)
@@ -355,8 +366,8 @@ int TrackListPanel::togetherHeight() const
 
 juce::Rectangle<int> TrackListPanel::followLabelBounds() const
 {
-    return anyJoined() ? juce::Rectangle<int>(0, rowsHeight() + switchGap, getWidth(), switchRowHeight).withTrimmedLeft(switchLabelX)
-                       : juce::Rectangle<int>();
+    return showsPartTools() ? juce::Rectangle<int>(0, rowsHeight() + switchGap, getWidth(), switchRowHeight).withTrimmedLeft(switchLabelX)
+                            : juce::Rectangle<int>();
 }
 
 juce::Rectangle<int> TrackListPanel::switchRowBounds() const
@@ -487,7 +498,7 @@ void TrackListPanel::paint(juce::Graphics& g)
     g.setColour(APP_COLOR_TEXT_PRIMARY);
     g.drawFittedText(TR("panel.use_daw_track_color"), switchLabelBounds(),
                      juce::Justification::centredLeft, 2, 1.0f);
-    if (anyJoined())
+    if (showsPartTools())
         g.drawFittedText(TR("tracks.others_follow"), followLabelBounds(), juce::Justification::centredLeft, 2, 1.0f);
 
     const auto font = AppFont::getFont(13.0f);

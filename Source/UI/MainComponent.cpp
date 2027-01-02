@@ -5859,13 +5859,14 @@ void MainComponent::setTrackViewModeAvailable(bool available) {
 
 void MainComponent::updateRegionPreviews(MainViewRegionPreviewList previews) {
   pianoRoll.setRegionPreviews(previews);
+  trackListPanel.setChordTracks(pianoRoll.onlyChordTracks());
   pianoRollView.setRegionPreviews(std::move(previews));
 }
 
 void MainComponent::updateTrackList(
     const std::vector<MainViewTrackEntry> &tracks,
     const juce::String &activeKey) {
-  trackListPanel.setChordTracks(pianoRoll.isPolyphonicActive());
+  trackListPanel.setChordTracks(pianoRoll.onlyChordTracks());
   trackListPanel.setTracks(tracks, activeKey);
 }
 

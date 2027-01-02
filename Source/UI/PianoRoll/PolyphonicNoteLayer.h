@@ -160,6 +160,8 @@ public:
   bool isDragging() const { return drag != Drag::none && drag != Drag::preview; }
   /** How far the running drag has moved the pitch of the note held, in semitones. */
   float getDraggedSemitones() const;
+  /** ... and its time, in seconds (within the note's own limits). */
+  double getDraggedSeconds() const;
   /** The running drag has changed something (else it is a click so far). */
   bool hasDragMoved() const { return dragMoved; }
   /** The notes a running drag is editing (empty otherwise), for live audition. */
@@ -208,13 +210,16 @@ public:
 
   void setSelectionGainDb(float gainDb);
   /** Moves every selected (unmuted) note's pitch by `semitones`, keeping their spread. */
-  void shiftSelectionSemitones(float semitones, const juce::String &undoName);
+  void shiftSelectionSemitones(float semitones, const juce::String &undoName) { moveSelection(semitones, 0.0, undoName); }
+  /** ... and in time, each within its own limits. */
+  void moveSelection(float semitones, double seconds, const juce::String &undoName);
 
   // A live preview of a toolbar box being dragged: the selection drawn as if
   // shifted (or re-gained), measured from the project's edits, with nothing
   // committed or rendered. endPreview() drops it; the box then commits the
   // real edit on release.
-  void previewSelectionShift(float semitones);
+  void previewSelectionShift(float semitones) { previewSelectionMove(semitones, 0.0); }
+  void previewSelectionMove(float semitones, double seconds);
   void previewSelectionGain(float gainDb);
   void endPreview();
 

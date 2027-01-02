@@ -1061,6 +1061,17 @@ float PolyphonicNoteLayer::getDraggedSemitones() const
   return of(working) - of(before);
 }
 
+double PolyphonicNoteLayer::getDraggedSeconds() const
+{
+  if (drag != Drag::notes || pressedNote == -1)
+    return 0.0;
+  const auto of = [this](const Edits &edits) {
+    const auto it = edits.find(pressedNote);
+    return it != edits.end() ? it->second.timeOffsetSeconds : 0.0;
+  };
+  return of(working) - of(before);
+}
+
 std::vector<int> PolyphonicNoteLayer::getDraggedNotes() const
 {
   // Assignment mode: a held note's own sound, while it is not about to snap
@@ -1366,10 +1377,11 @@ void PolyphonicNoteLayer::setSelectionGainDb(float gainDb)
   working.clear();
 }
 
-void PolyphonicNoteLayer::shiftSelectionSemitones(float semitones,
-                                                  const juce::String &undoName)
+void PolyphonicNoteLayer::moveSelection(float semitones, double seconds, const juce::String &undoName)
 {
-  if (assignmentMode || project == nullptr || selection.empty() || drag != Drag::none || semitones == 0.0f)
+  rebuildIfNeeded();
+  if (assignmentMode || project == nullptr || builtFor == nullptr || selection.empty() || drag != Drag::none ||
+      (semitones == 0.0f && seconds == 0.0))
     return;
   before = project->getPolyphonicEdits();
   working = before;
@@ -1377,15 +1389,20 @@ void PolyphonicNoteLayer::shiftSelectionSemitones(float semitones,
   {
     auto &edit = working[note];
     if (!edit.mute)
+    {
       edit.semitones = juce::jlimit(-kMaxSemitones, kMaxSemitones, edit.semitones + semitones);
+      if (seconds != 0.0)
+        edit.timeOffsetSeconds = clampOffset(note, edit.timeOffsetSeconds + seconds);
+    }
   }
   commit(undoName);
   working.clear();
 }
 
-void PolyphonicNoteLayer::previewSelectionShift(float semitones)
+void PolyphonicNoteLayer::previewSelectionMove(float semitones, double seconds)
 {
-  if (assignmentMode || project == nullptr || selection.empty() || (drag != Drag::none && drag != Drag::preview))
+  rebuildIfNeeded();
+  if (assignmentMode || project == nullptr || builtFor == nullptr || selection.empty() || (drag != Drag::none && drag != Drag::preview))
     return;
   if (drag == Drag::none)
     before = project->getPolyphonicEdits();
@@ -1395,7 +1412,11 @@ void PolyphonicNoteLayer::previewSelectionShift(float semitones)
   {
     auto &edit = working[note];
     if (!edit.mute)
+    {
       edit.semitones = juce::jlimit(-kMaxSemitones, kMaxSemitones, edit.semitones + semitones);
+      if (seconds != 0.0)
+        edit.timeOffsetSeconds = clampOffset(note, edit.timeOffsetSeconds + seconds);
+    }
   }
 }
 

@@ -180,7 +180,6 @@
   "tracks.others_follow_tip": "移動目前軌道的音符時，已勾選軌道中同時演唱的音符一起移動",
   "tracks.match_to_lead": "匹配主唱...",
   "tracks.match_to_lead_tip": "將已勾選軌道的音準和時間向目前軌道靠攏",
-  "tracks.joined_polyphonic": "含和弦的軌道只能與其他含和弦的軌道一起編輯，不能與單音軌道一起編輯。",
   "match.tuning": "音準",
   "match.timing": "時間",
   "param.detect_again": "重新偵測",

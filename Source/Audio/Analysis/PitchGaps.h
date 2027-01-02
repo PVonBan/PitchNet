@@ -34,10 +34,10 @@ inline std::vector<char> find(const std::vector<float>& curve, const float* samp
         const float here = level(k);
         if (curve[static_cast<size_t>(k)] > 0.0f || here <= 1.0e-6f * top)
             continue;
-        float near = 0.0f;
+        float close = 0.0f;
         for (int j = std::max(0, k - around); j <= std::min(frames - 1, k + around); ++j)
-            near = std::max(near, level(j));
-        gaps[static_cast<size_t>(k)] = here >= 3.162e-4f * near;
+            close = std::max(close, level(j));
+        gaps[static_cast<size_t>(k)] = here >= 3.162e-4f * close;
     }
     return gaps;
 }

@@ -180,7 +180,6 @@
   "tracks.others_follow_tip": "Al mover una nota de la pista mostrada se mueve lo que las pistas marcadas cantan con ella",
   "tracks.match_to_lead": "Ajustar a la principal...",
   "tracks.match_to_lead_tip": "Acerca la afinación y el tiempo de las pistas marcadas a la pista mostrada",
-  "tracks.joined_polyphonic": "Las pistas con acordes se editan juntas entre sí, no con líneas de una sola voz.",
   "match.tuning": "Afinación",
   "match.timing": "Tiempo",
   "param.detect_again": "Detectar de nuevo",

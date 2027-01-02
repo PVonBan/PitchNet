@@ -518,7 +518,10 @@ over the whole take: `Analysis::body`) stays in place while the notes move (`Par
 instruments played at the new pitch, half of it was nearest (23 of 25 better than none; a lowered electric guitar 1.8 -> 1.0 dB
 off); in a listening test on real acoustic, electric and bass tracks 3 and 5 semitones down, all of it was preferred to
 none, half and three quarters. A take of one or two notes doesn't show its body: where most of the range from 100 Hz to 3 kHz
-lies empty, a broad curve takes its place. `NoteEdit::formant` moves the tone by itself.
+lies empty, a broad curve takes its place. `NoteEdit::formant` moves the tone by itself. Holding the tone changes how loud a note comes out, by
+its own partials, so each note (each stroke, where a chord moves whole) is set back to the level it had (`bodyLevel`, since 2027-01-02). One figure for
+the take had left strokes of 24 GuitarSet takes off by 1.5 / 1.0 / 1.1 / 3.8 dB at -12 / -5 / +3 / +12 st (median), and the worst tenth at +12 by 7.4; now 0.3 / 0.2 /
+0.2 / 0.3 and 0.9 (`research/level_kept.py`).
 
 **Every stroke keeps its punch.** Moving a spectrum in pieces tears an attack, which has all of them at once: its first milliseconds
 came out soft and late. Two things put that right in chords and lines moved whole. Strokes are now found by `findHits`, the soft
@@ -944,9 +947,11 @@ beside it can be stretched over. Right-click the lane and choose Detect Chords A
 to the detected chords. With a host chord track there is no split or merge:
 that segmentation is the host's.
 
-**Several chord tracks** (`Source/UI/PianoRollPolyTracks.cpp`). Clips of ticked tracks are edited with the active one when all are
-polyphonic: a chord changed with its notes, dragging (the pitch), the arrows, box selection, Delete, the toolbar and the macros reach all
-of them, as one undo step. Dragging sideways and stretching move the take of the note held only.
+**Several tracks, of chords and voices** (`Source/UI/PianoRollPolyTracks.cpp`). Clips of ticked tracks are edited with the active one,
+whichever kind each is: dragging, the arrows, box selection, Select All, leveling and the time grid reach all of them, as one undo step. A
+chord note dragged sideways takes the other chord tracks' selected notes along in time (vocal notes only in pitch; stretching, the take of
+the note held only). Between chord tracks also a chord changed with its notes, Delete, the toolbar and the pitch macro; between vocal ones
+the pitch macro, Others follow and Match to lead.
 
 **Changing a chord retunes the notes.** Click a chord's name, type another
 in place (the chord's own box, outlined while it is edited) and press Return

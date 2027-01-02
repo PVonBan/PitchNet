@@ -180,7 +180,6 @@
   "tracks.others_follow_tip": "表示中のトラックのノートを動かすと、チェックしたトラックの同時に歌うノートも動きます",
   "tracks.match_to_lead": "リードに合わせる...",
   "tracks.match_to_lead_tip": "チェックしたトラックのチューニングとタイミングを表示中のトラックに近づけます",
-  "tracks.joined_polyphonic": "コードのトラックはコードのトラック同士で一緒に編集できます。単旋律のトラックとはできません。",
   "match.tuning": "チューニング",
   "match.timing": "タイミング",
   "param.detect_again": "もう一度検出",

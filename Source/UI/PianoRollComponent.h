@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../Undo/TracksAction.h"
 #include "PolyphonicSelectionBar.h"
 #include "../Commands/CommandRunner.h"
 #include "../JuceHeader.h"
@@ -594,8 +595,11 @@ public:
   void selectAllPolyphonicNotes();
   /** A command on the active take and every ticked polyphonic clip, as one undo step: `f` gets each one's note layer and where
    *  that take's zero is in the active one's seconds. With notes selected anywhere, only the takes that have some. */
-  void forPolyphonicTracks(const std::function<void(PolyphonicNoteLayer &, double zero)> &f);
+  void forPolyphonicTracks(const std::function<void(PolyphonicNoteLayer &, double zero)> &f,
+                           const std::function<void()> &lines = {}); // `lines`: what the ticked vocal tracks do in the same step
   bool anyPolyphonicSelection();
+  /** Lead and part tools have nothing to work on: a chord track is the active one, or only chord tracks are ticked with it. */
+  bool onlyChordTracks() const;
   std::set<int> selectedKeys() const;
   /** Every note of the active take and the ticked ones between the times (project seconds) moves from the chords it plays to `to`. */
   void retuneChordSpan(double startSeconds, double endSeconds,
@@ -752,7 +756,17 @@ private:
                                                const TimeGrid& grid) const;
   static std::vector<float> leveledVolumes(const Project& owner, const std::vector<Note*>& notes,
                                            const std::vector<float>& before, float quietUp, float loudDown);
-  // ---- several chord tracks (PianoRollPolyTracks.cpp) ----
+  /** A clip of single notes (a voice), there to be edited. */
+  static bool isLine(const TrackPitchMacroTarget& target)
+  {
+    // (a chord take set aside while off the canvas: no take yet, but one to come)
+    return target.project != nullptr && !target.project->isPolyphonic() && target.project->getPendingPolyphonicRestore() == nullptr &&
+           (!target.isValid || target.isValid());
+  }
+  /** The parts of an edit: one undo step, or joined to the one being made. */
+  void commitParts(std::vector<TracksAction::Part> parts, const juce::String& name);
+  bool anyTrackSelection() const;             // a note selected in any ticked track, of either kind
+  // ---- several chord tracks, and chord tracks with vocal ones (PianoRollPolyTracks.cpp) ----
   struct PolyTrack {
     TrackPitchMacroTarget target;
     std::unique_ptr<PolyphonicNoteLayer> layer;
@@ -761,7 +775,12 @@ private:
     Project* owner = nullptr;
     PolyphonicNoteLayer::Edits before, after;
   };
-  std::vector<PolyTrack> polyTracks; // the ticked polyphonic clips, while the active one is polyphonic
+  std::vector<PolyTrack> polyTracks; // the ticked polyphonic clips
+  std::vector<TracksAction::Part> lineStep; // what the vocal tracks do in the step being made
+  Note* lineGrabbed = nullptr;       // the vocal note the pointer holds while a chord track is the active one
+  juce::Point<float> polyPressed;    // where, in world coordinates
+  float trackGestureBy = 0.0f;       // how far the running drag of vocal notes has gone
+  bool polyHeld = false;             // the pointer holds a chord track's note while a vocal track is the active one
   std::vector<PolyEdit> polyStep;    // the edits of the step being made
   juce::String polyStepName;
   bool polyStepOpen = false, polyGrabbedAdditive = false;
@@ -778,6 +797,11 @@ private:
   void polyMouseUp();
   void clearOtherPolySelections(const PolyphonicNoteLayer* keep);
   bool polyDragging() const;
+  bool polyNoteAt(float worldX, float worldY) const;
+  bool anyPolyTrackSelection() const;
+  Note* lineAt(float worldX, float worldY, Project** owner) const;
+  void selectLines(const Note* only);
+  void refreshLineHandles();
   std::uint16_t retuneChordIn(Project& owner, double zero, double startSeconds, double endSeconds, const polyphonic::Chord& to, int& moved,
                               PolyphonicNoteLayer::Edits& after);
   std::optional<float> trackGestureSnap; // the pitch of the note held, for the drag's snapping

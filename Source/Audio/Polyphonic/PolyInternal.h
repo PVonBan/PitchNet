@@ -248,6 +248,8 @@ std::vector<float> bodyTone(const float* mono, int numSamples, double sampleRate
 float bodyGain(const std::vector<float>& body, double hz, double semitones, double hold, double formant);
 /** What makes up for the level those gains add or take over the whole recording. */
 float bodyLevel(const std::vector<float>& body, double semitones, double hold, double formant);
+/** ... and the same for one note, by the partials it has itself (any order; hz and power). */
+float bodyLevel(const std::vector<float>& body, double semitones, double hold, double formant, const std::vector<std::pair<double, double>>& partials);
 // `progress` (optional) gets the share of the recording done, 0..1, after each block.
 void buildMasks(const Context& ctx, const std::vector<Candidate>& notes, Analysis& out,
                 const std::function<void(float)>& progress = {});

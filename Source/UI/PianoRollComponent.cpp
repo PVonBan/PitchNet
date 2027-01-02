@@ -992,7 +992,7 @@ void PianoRollComponent::setRegionPreviews(MainViewRegionPreviewList previews)
   repaint();
 
   // Ticked chord tracks get their note layers now, not with the first edit. (Later: the host's own update is still running.)
-  if (isPolyphonicActive() && regionPreviews &&
+  if (project != nullptr && regionPreviews &&
       std::any_of(regionPreviews->begin(), regionPreviews->end(), [](const auto &region) { return region.joined; }))
     juce::MessageManager::callAsync([safe = juce::Component::SafePointer<PianoRollComponent>(this)] {
       if (safe != nullptr && !safe->polyDragging() && safe->syncPolyTracks())
@@ -2182,6 +2182,10 @@ void PianoRollComponent::previewTimeQuantize(float amount, const TimeGrid &grid)
       state.note->setTimingPreviewStartFrame(static_cast<float>(state.startFrame));
       state.note->setTimingPreviewEndFrame(static_cast<float>(state.endFrame));
     }
+  if (!isPolyphonicActive() && !joinedEditTargets().empty())
+    forPolyphonicTracks([&, to = toTimeGrid(grid)](PolyphonicNoteLayer &layer, double zero) {
+      layer.previewTimeQuantize(amount, [&](double t) { return to(t + zero) - zero; });
+    });
   repaint();
 }
 
@@ -2195,14 +2199,27 @@ void PianoRollComponent::finishTimeQuantize(bool accepted, float amount, const T
       layer.endPreview();
       if (accepted && amount > 0.0f)
         layer.commitTimeQuantize(amount, [&](double t) { return to(t + zero) - zero; });
+    }, [&] {
+      if (accepted && amount > 0.0f)
+        quantizeTracksTogether(amount, grid);
     });
     repaint();
     return;
   }
   for (auto &note : project->getNotes())
     note.clearTimingPreview();
-  if (accepted && amount > 0.0f && quantizeTracksTogether(amount, grid))
+  if (!joinedEditTargets().empty())
+  {
+    forPolyphonicTracks([&, to = toTimeGrid(grid)](PolyphonicNoteLayer &layer, double zero) {
+      layer.endPreview();
+      if (accepted && amount > 0.0f)
+        layer.commitTimeQuantize(amount, [&](double t) { return to(t + zero) - zero; });
+    }, [&] {
+      if (accepted && amount > 0.0f)
+        quantizeTracksTogether(amount, grid);
+    });
     return;
+  }
   if (accepted && amount > 0.0f)
   {
     const auto after = quantizedTiming(amount, grid);
@@ -2316,6 +2333,8 @@ void PianoRollComponent::previewLeveling(float quietUp, float loudDown)
   const auto volumes = leveledVolumes(quietUp, loudDown);
   for (size_t i = 0; i < levelingNotes.size(); ++i)
     levelingNotes[i]->setVolumeDb(volumes[i]);
+  if (!joinedEditTargets().empty())
+    forPolyphonicTracks([&](PolyphonicNoteLayer &layer, double) { layer.previewLeveling(quietUp, loudDown); });
   repaint();
 }
 
@@ -2329,6 +2348,26 @@ void PianoRollComponent::finishLeveling(bool accepted, float quietUp, float loud
       layer.endPreview();
       if (accepted && (quietUp > 0.0f || loudDown > 0.0f))
         layer.commitLeveling(quietUp, loudDown);
+    }, [&] {
+      if (accepted && (quietUp > 0.0f || loudDown > 0.0f))
+        levelTracksTogether(quietUp, loudDown);
+    });
+    repaint();
+    return;
+  }
+  if (!joinedEditTargets().empty())
+  {
+    for (size_t i = 0; i < levelingNotes.size(); ++i)
+      levelingNotes[i]->setVolumeDb(levelingVolumes[i]);
+    levelingNotes.clear();
+    levelingVolumes.clear();
+    forPolyphonicTracks([&](PolyphonicNoteLayer &layer, double) {
+      layer.endPreview();
+      if (accepted && (quietUp > 0.0f || loudDown > 0.0f))
+        layer.commitLeveling(quietUp, loudDown);
+    }, [&] {
+      if (accepted && (quietUp > 0.0f || loudDown > 0.0f))
+        levelTracksTogether(quietUp, loudDown);
     });
     repaint();
     return;
@@ -2338,13 +2377,6 @@ void PianoRollComponent::finishLeveling(bool accepted, float quietUp, float loud
     const auto after = leveledVolumes(quietUp, loudDown);
     for (size_t i = 0; i < levelingNotes.size(); ++i)
       levelingNotes[i]->setVolumeDb(levelingVolumes[i]);
-    if (accepted && levelTracksTogether(quietUp, loudDown))
-    {
-      levelingNotes.clear();
-      levelingVolumes.clear();
-      repaint();
-      return;
-    }
     if (accepted && after != levelingVolumes)
     {
       std::vector<float> balances;
@@ -2603,12 +2635,25 @@ bool PianoRollComponent::beginTrackGesture(const juce::MouseEvent& e)
     }
   }
   const bool additive = e.mods.isCommandDown() || e.mods.isCtrlDown() || e.mods.isShiftDown();
+  // A ticked chord track's note, held: its own gesture, the selected vocal notes going along.
+  const bool chords = syncPolyTracks();
+  trackGestureBy = 0.0f;
+  if (chords && hit == nullptr && polyNoteAt(worldX, worldY))
+  {
+    grabKeyboardFocus();
+    polyMouseDown(worldX, worldY, e.mods);
+    polyHeld = true;
+    repaint();
+    return true;
+  }
+  const bool chordsSelected = anyPolyTrackSelection();
   // Another ticked track's note, or with "Others follow" any note of this one,
   // is dragged here, with everything that goes along.
   if (hit && !additive && (hitTarget->joined || (othersFollow && hasJoinedTargets(trackGestureTargets)))) {
     if (!hit->isSelected()) {
       for (auto& target : trackGestureTargets)
         for (auto& note : target.project->getNotes()) note.setSelected(false);
+      clearOtherPolySelections(nullptr);
       hit->setSelected(true);
       trackGestureNotes = {{hit, hitTarget->project, hit->getMidiNote(), hit->getMidiNote()}};
     }
@@ -2616,7 +2661,7 @@ bool PianoRollComponent::beginTrackGesture(const juce::MouseEvent& e)
     addFollowers(trackGestureTargets, trackGestureNotes);
     const bool several = std::any_of(trackGestureNotes.begin(), trackGestureNotes.end(),
                                      [&](const auto& item) { return item.owner != project; });
-    if (several || trackGestureNotes.size() > own) {
+    if (several || anyPolyTrackSelection() || trackGestureNotes.size() > own) {
       std::vector<Note*> activeNotes;
       for (const auto& item : trackGestureNotes)
         if (item.owner == project) activeNotes.push_back(item.note);
@@ -2633,7 +2678,7 @@ bool PianoRollComponent::beginTrackGesture(const juce::MouseEvent& e)
     hit->setSelected(!hit->isSelected());
     syncTrackPreviewSelection();
     trackGestureNotes.clear();
-  } else if (hit && hit->isSelected() && selectedOwners.size() > 1) {
+  } else if (hit && hit->isSelected() && (selectedOwners.size() > 1 || chordsSelected)) {
     std::vector<Note*> activeNotes;
     for (const auto& item : trackGestureNotes)
       if (item.owner == project) activeNotes.push_back(item.note);
@@ -2648,8 +2693,12 @@ bool PianoRollComponent::beginTrackGesture(const juce::MouseEvent& e)
       for (auto& target : trackGestureTargets)
         for (auto& note : target.project->getNotes()) note.setSelected(false);
     trackGestureNotes.clear();
+    for (auto& track : polyTracks)
+      track.layer->mouseDown(worldX - static_cast<float>(polyTrackZero(track) * pixelsPerSecond), worldY, e.mods);
     syncTrackPreviewSelection();
   } else {
+    if (!hit->isSelected())
+      clearOtherPolySelections(nullptr);
     if (!hit->isSelected())
       for (auto& target : trackGestureTargets)
         for (auto& note : target.project->getNotes()) note.setSelected(false);
@@ -2676,6 +2725,10 @@ void PianoRollComponent::updateTrackGesture(const juce::MouseEvent& e)
         note->setSelected(selected);
       }
     }
+    dropDeadPolyTracks();
+    for (auto& track : polyTracks)
+      track.layer->mouseDrag(e.x - pianoKeysWidth + scrollX - static_cast<float>(polyTrackZero(track) * pixelsPerSecond),
+                             e.y - getHeaderHeight() + scrollY, e.mods);
     syncTrackPreviewSelection();
   } else {
     float delta = (trackGestureStart.y - e.position.y) / pixelsPerSemitone;
@@ -2687,6 +2740,10 @@ void PianoRollComponent::updateTrackGesture(const juce::MouseEvent& e)
       if (target != trackGestureTargets.end() && (!target->isValid || target->isValid()))
         item.note->setMidiNote(item.follows && snaps ? followingMidi(item.midi, delta) : item.midi + delta);
     }
+    trackGestureBy = trackGestureNotes.empty() ? 0.0f : delta;
+    dropDeadPolyTracks();
+    for (auto& track : polyTracks)
+      track.layer->previewSelectionShift(trackGestureBy);
     refreshJoinedNotes();
     repaint();
   }
@@ -2695,6 +2752,9 @@ void PianoRollComponent::updateTrackGesture(const juce::MouseEvent& e)
 void PianoRollComponent::finishTrackGesture()
 {
   trackGestureActive = false;
+  dropDeadPolyTracks();
+  for (auto& track : polyTracks)
+    trackBoxSelecting ? track.layer->mouseUp() : track.layer->endPreview();
   trackBoxSelecting = false;
   endMacroCurvePreview();
   auto notes = trackGestureNotes;
@@ -2718,7 +2778,8 @@ void PianoRollComponent::finishTrackGesture()
     edit.before.midi = item.midi;
     edits.push_back(edit);
   }
-  commitTrackEdits(std::move(edits), targets, "Drag Track Notes");
+  forPolyphonicTracks([this](PolyphonicNoteLayer& layer, double) { layer.shiftSelectionSemitones(trackGestureBy, "Move Notes"); },
+                      [&] { commitTrackEdits(std::move(edits), targets, "Drag Track Notes"); });
   updatePitchToolHandlesFromSelection();
   updatePreviewButtonBounds();
 }
@@ -3055,6 +3116,12 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
 
 void PianoRollComponent::mouseDrag(const juce::MouseEvent &e)
 {
+  if (polyHeld)
+  {
+    polyMouseDrag(e.x - pianoKeysWidth + static_cast<float>(scrollX), e.y - getHeaderHeight() + static_cast<float>(scrollY), e.mods);
+    repaint();
+    return;
+  }
   if (trackGestureActive) { updateTrackGesture(e); return; }
   if (hostChordDrag) { dragHostChord(e); return; }
   if (chordEdgeDragging) { dragChordEdge(e); return; }
@@ -3131,6 +3198,13 @@ void PianoRollComponent::mouseDrag(const juce::MouseEvent &e)
 
 void PianoRollComponent::mouseUp(const juce::MouseEvent &e)
 {
+  if (polyHeld)
+  {
+    polyHeld = false;
+    polyMouseUp();
+    repaint();
+    return;
+  }
   if (trackGestureActive) { finishTrackGesture(); return; }
   if (hostChordDrag) { finishHostChordDrag(); return; }
   if (chordEdgeDragging) { finishChordEdgeDrag(); return; }
@@ -4271,10 +4345,11 @@ bool PianoRollComponent::keyPressed(const juce::KeyPress &key)
     }
     // Up and down move the selected notes, as in the vocal editor: a semitone, an octave with Shift.
     if ((keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey) &&
-        !polyphonicLayer->isAssignmentMode() && anyPolyphonicSelection())
+        !polyphonicLayer->isAssignmentMode() && (anyPolyphonicSelection() || anyTrackSelection()))
     {
       const float by = (keyCode == juce::KeyPress::upKey ? 1.0f : -1.0f) * (mods.isShiftDown() ? 12.0f : 1.0f);
-      forPolyphonicTracks([by](PolyphonicNoteLayer &layer, double) { layer.shiftSelectionSemitones(by, "Transpose Notes"); });
+      if (!nudgeTracksTogether(by))
+        forPolyphonicTracks([by](PolyphonicNoteLayer &layer, double) { layer.shiftSelectionSemitones(by, "Transpose Notes"); });
       repaint();
       return true;
     }

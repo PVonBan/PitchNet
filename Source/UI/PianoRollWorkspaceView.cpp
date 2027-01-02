@@ -479,6 +479,7 @@ void PianoRollWorkspaceView::showPitchCenterPopup()
   };
   auto states = std::make_shared<std::vector<State>>();
   for (auto& target : targets) {
+    if (target.project->isPolyphonic()) continue; // (a chord track has its own macro)
     State state{target, target.project->getPitchCenter(), {}};
     for (auto* note : collectPitchMacroNotes(*target.project, track, target.frames))
       state.notes.push_back({note, note, note->getMidiNote(), note->getLastNonMacroMidiNote(),

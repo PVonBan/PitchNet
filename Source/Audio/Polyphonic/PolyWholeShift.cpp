@@ -147,9 +147,9 @@ void restoreBlock(const std::vector<std::vector<float>>& x, int from, const std:
             for (int i = 0; i < n; ++i)
                 is[static_cast<size_t>(i)] += bandY[c][static_cast<size_t>(i)] * bandY[c][static_cast<size_t>(i)];
         auto wasNear = was, isNear = is;
-        const int fast = static_cast<int>(follow[b] * 0.001 * rate), near = static_cast<int>(0.15 * rate);
+        const int fast = static_cast<int>(follow[b] * 0.001 * rate), nearby = static_cast<int>(0.15 * rate);
         average(was, fast), average(was, fast / 2), average(is, fast), average(is, fast / 2);
-        average(wasNear, near), average(isNear, near);
+        average(wasNear, nearby), average(isNear, nearby);
         std::vector<float> gain(static_cast<size_t>(n), 0.0f);           // dB
         for (int i = 0; i < n; ++i)
             if (weight[static_cast<size_t>(i)] > 0.0f)
@@ -216,18 +216,16 @@ float carrierGain(float off)
     return static_cast<float>(1.0 / std::max(0.5, g));
 }
 
-/**
- * Where the two windows share the spectrum of a piece: in the quietest place within a third of an octave or so of
- * `about`, so that no partial is cut in two.
- */
-double quietPlace(const std::vector<std::vector<float>>& x, int from, int to, double about, double rate, int N)
+/** The mean spectrum of a piece: hz and power of every bin. */
+std::vector<std::pair<double, double>> spectrum(const std::vector<std::vector<float>>& x, int from, int to, double rate, int N)
 {
-    const int K = N / 2 + 1, lo = std::max(1, static_cast<int>(about * 0.75 * N / rate)), hi = std::min(K - 2, static_cast<int>(about * 1.4 * N / rate) + 1);
-    std::vector<double> sum(static_cast<size_t>(K), 0.0);
+    const int K = N / 2 + 1, step = std::max(N / 2, (to - from) / 16);
+    std::vector<std::pair<double, double>> sum(static_cast<size_t>(K));
+    for (int k = 0; k < K; ++k)
+        sum[static_cast<size_t>(k)] = { k * rate / N, 0.0 };
     std::vector<float> buffer(static_cast<size_t>(N));
     std::vector<Complex> spec(static_cast<size_t>(K));
     RealFFT fft(N);
-    const int step = std::max(N / 2, (to - from) / 16);
     for (int a = from; a < to; a += step)
         for (const auto& c : x)
         {
@@ -235,13 +233,23 @@ double quietPlace(const std::vector<std::vector<float>>& x, int from, int to, do
                 buffer[static_cast<size_t>(i)] = a + i < to ? c[static_cast<size_t>(a + i)] * static_cast<float>(std::pow(std::sin(kPi * i / N), 2.0)) : 0.0f;
             fft.forward(buffer.data(), spec.data());
             for (int k = 0; k < K; ++k)
-                sum[static_cast<size_t>(k)] += std::norm(spec[static_cast<size_t>(k)]);
+                sum[static_cast<size_t>(k)].second += std::norm(spec[static_cast<size_t>(k)]);
         }
+    return sum;
+}
+
+/**
+ * Where the two windows share the spectrum of a piece: in the quietest place within a third of an octave or so of
+ * `about`, so that no partial is cut in two.
+ */
+double quietPlace(const std::vector<std::pair<double, double>>& sum, double about, double rate, int N)
+{
+    const int K = N / 2 + 1, lo = std::max(1, static_cast<int>(about * 0.75 * N / rate)), hi = std::min(K - 2, static_cast<int>(about * 1.4 * N / rate) + 1);
     int best = lo;
     double least = std::numeric_limits<double>::max();
     for (int k = lo; k <= hi; ++k)
     {
-        const double here = sum[static_cast<size_t>(k - 1)] + sum[static_cast<size_t>(k)] + sum[static_cast<size_t>(k + 1)];
+        const double here = sum[static_cast<size_t>(k - 1)].second + sum[static_cast<size_t>(k)].second + sum[static_cast<size_t>(k + 1)].second;
         if (here < least)
         {
             least = here;
@@ -253,7 +261,7 @@ double quietPlace(const std::vector<std::vector<float>>& x, int from, int to, do
 
 /** One window length, for source partials below (`high` false) or above each piece's split. Adds to `out` (which starts at `from`). */
 void moveBand(const std::vector<std::vector<float>>& x, int from, int to, const std::vector<int>& cuts, const std::vector<double>& splits,
-              bool high, double ratio, double rate, int N, const std::function<float(double)>& tone, std::vector<std::vector<float>>& out, const std::atomic<bool>* cancel)
+              bool high, double ratio, double rate, int N, const std::function<float(double)>& tone, const std::vector<float>& levels, std::vector<std::vector<float>>& out, const std::atomic<bool>* cancel)
 {
     const int H = N / 8, K = N / 2 + 1;
     const size_t numCh = x.size();
@@ -395,7 +403,7 @@ void moveBand(const std::vector<std::vector<float>>& x, int from, int to, const 
                     const Complex turn(gain * static_cast<float>(std::cos(peaks[i].turn)), gain * static_cast<float>(std::sin(peaks[i].turn)));
                     for (int k = lo; k < hi; ++k)
                         if (k + shift > 0 && k + shift < K - 1)
-                            moved[static_cast<size_t>(k + shift)] += last[c][static_cast<size_t>(k)] * turn * body[static_cast<size_t>(k)];
+                            moved[static_cast<size_t>(k + shift)] += last[c][static_cast<size_t>(k)] * turn * (body[static_cast<size_t>(k)] * levels[s]);
                 }
                 fft.inverse(moved.data(), buffer.data());
                 for (int i = 0; i < N; ++i)
@@ -435,21 +443,26 @@ std::vector<std::vector<float>> shiftWhole(const std::vector<std::vector<float>>
         if (at - cuts.back() > p.sampleRate * 0.02)
             cuts.push_back(at);
     const double ratio = std::pow(2.0, semitones / 12.0);
-    std::vector<double> splits(cuts.size(), 0.0);
-    if (p.wholeSplitHz > 0.0)
-        parallelFor(static_cast<int>(cuts.size()), [&](int s) {
-            const size_t i = static_cast<size_t>(s);
-            splits[i] = quietPlace(channels, cuts[i], i + 1 < cuts.size() ? cuts[i + 1] : to, p.wholeSplitHz, p.sampleRate, p.fftSize);
-        });
     std::function<float(double)> tone;
     if (!body.empty() && ((semitones != 0.0 && p.bodyHold > 0.0f) || formant != 0.0))
-        tone = [&, level = bodyLevel(body, semitones, p.bodyHold, formant)](double hz) { return level * bodyGain(body, hz, semitones, p.bodyHold, formant); };
+        tone = [&](double hz) { return bodyGain(body, hz, semitones, p.bodyHold, formant); };
+    std::vector<double> splits(cuts.size(), 0.0);
+    std::vector<float> levels(cuts.size(), 1.0f);                        // each stroke as loud as it was, by the partials it has itself
+    if (tone || p.wholeSplitHz > 0.0)
+        parallelFor(static_cast<int>(cuts.size()), [&](int s) {
+            const size_t i = static_cast<size_t>(s);
+            const auto heard = spectrum(channels, cuts[i], i + 1 < cuts.size() ? cuts[i + 1] : to, p.sampleRate, p.fftSize);
+            if (p.wholeSplitHz > 0.0)
+                splits[i] = quietPlace(heard, p.wholeSplitHz, p.sampleRate, p.fftSize);
+            if (tone)
+                levels[i] = bodyLevel(body, semitones, p.bodyHold, formant, heard);
+        });
     auto low = out;
     parallelFor(2, [&](int band) {
         if (band == 0)
-            moveBand(channels, from, to, cuts, splits, false, ratio, p.sampleRate, p.fftSize, tone, low, cancel);
+            moveBand(channels, from, to, cuts, splits, false, ratio, p.sampleRate, p.fftSize, tone, levels, low, cancel);
         else
-            moveBand(channels, from, to, cuts, splits, true, ratio, p.sampleRate, p.fftSize / 2, tone, out, cancel);
+            moveBand(channels, from, to, cuts, splits, true, ratio, p.sampleRate, p.fftSize / 2, tone, levels, out, cancel);
     });
     for (size_t c = 0; c < out.size(); ++c)
         for (size_t i = 0; i < out[c].size(); ++i)

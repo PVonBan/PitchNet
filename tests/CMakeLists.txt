@@ -152,6 +152,11 @@ target_link_libraries(ChordTracksTests PRIVATE pitchnet_ui)
 target_compile_features(ChordTracksTests PRIVATE cxx_std_17)
 add_test(NAME ChordTracksTests COMMAND ChordTracksTests)
 
+add_executable(MixedTracksTests MixedTracksTests.cpp)
+target_link_libraries(MixedTracksTests PRIVATE pitchnet_ui)
+target_compile_features(MixedTracksTests PRIVATE cxx_std_17)
+add_test(NAME MixedTracksTests COMMAND MixedTracksTests)
+
 add_executable(TrackGestureTests TrackGestureTests.cpp)
 target_link_libraries(TrackGestureTests PRIVATE pitchnet_ui)
 target_compile_features(TrackGestureTests PRIVATE cxx_std_17)
