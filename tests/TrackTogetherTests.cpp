@@ -247,6 +247,11 @@ int main()
     tracks[1].joined = true;
     panel.setTracks(tracks, "a");
     CHECK(panel.getPreferredHeight() > small);
+    panel.setChordTracks(true); // no lead and parts among chords
+    panel.setTracks(tracks, "a");
+    CHECK(panel.getPreferredHeight() == small);
+    panel.setChordTracks(false);
+    panel.setTracks(tracks, "a");
     if (const auto to = juce::SystemStats::getEnvironmentVariable("PICTURE", ""); to.isNotEmpty())
     {
         alive = true;

@@ -30,6 +30,8 @@ class TrackListPanel : public juce::Component,
 {
 public:
     TrackListPanel();
+    /** The active track plays chords: a lead and its parts are for single lines, so their two controls stay away. Before setTracks(). */
+    void setChordTracks(bool chords);
     ~TrackListPanel() override { matchButton.setLookAndFeel(nullptr); }
 
     void setTracks(const std::vector<MainViewTrackEntry>& tracks,
@@ -107,6 +109,8 @@ private:
     std::vector<std::unique_ptr<juce::ToggleButton>> ticks; // one per row
     StyledToggleButton followToggle;
     juce::TextButton matchButton;
+    bool chordTracks = false;
+    bool showsPartTools() const { return anyJoined() && !chordTracks; }
 
     LocalisationWatcher languageWatcher{[this] { refreshLocalisedText(); }};
 

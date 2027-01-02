@@ -5865,6 +5865,7 @@ void MainComponent::updateRegionPreviews(MainViewRegionPreviewList previews) {
 void MainComponent::updateTrackList(
     const std::vector<MainViewTrackEntry> &tracks,
     const juce::String &activeKey) {
+  trackListPanel.setChordTracks(pianoRoll.isPolyphonicActive());
   trackListPanel.setTracks(tracks, activeKey);
 }
 

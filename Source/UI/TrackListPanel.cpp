@@ -225,6 +225,11 @@ bool TrackListPanel::keyPressed(const juce::KeyPress& key)
     return false;
 }
 
+void TrackListPanel::setChordTracks(bool chords)
+{
+    chordTracks = chords;
+}
+
 void TrackListPanel::setUseDawTrackColour(bool use)
 {
     useDawTrackColour = use;
@@ -309,8 +314,8 @@ void TrackListPanel::updatePinButtons()
         ticks[i]->setToggleState(isActive || tracks[i].joined, juce::dontSendNotification);
         ticks[i]->setVisible(tracks.size() > 1);
     }
-    followToggle.setVisible(anyJoined());
-    matchButton.setVisible(anyJoined());
+    followToggle.setVisible(showsPartTools());
+    matchButton.setVisible(showsPartTools());
 }
 
 void TrackListPanel::layoutPinButtons()
@@ -345,7 +350,7 @@ bool TrackListPanel::anyJoined() const
 
 int TrackListPanel::togetherHeight() const
 {
-    return anyJoined() ? switchRowHeight + switchGap + matchButtonHeight + switchGap : 0;
+    return showsPartTools() ? switchRowHeight + switchGap + matchButtonHeight + switchGap : 0;
 }
 
 juce::Rectangle<int> TrackListPanel::followLabelBounds() const
