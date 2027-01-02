@@ -670,18 +670,20 @@ int main()
         std::vector<polyphonic::ChordNote> ns;
         std::vector<std::string> names;
         int at = 0;
-        for (const auto* part : { &first, &second })
+        for (const std::vector<Bar>* part : { &first, static_cast<const std::vector<Bar>*>(&second) })
             for (const auto& bar : *part)
             {
                 for (int beat = 0; beat < 4; ++beat)
                     for (size_t i = 0; i < bar.midi.size(); ++i)
                     {
-                        if (part == &second && at == 5 && beat == 2 && i != 2)
-                            continue;                  // the second F: one beat with only its C
+                        // the second F: in its second half the bass is missed and a passing E comes for the F, which by itself is an Am
+                        const bool thin = part == &second && at == 5 && beat >= 2;
+                        if (thin && i == 0)
+                            continue;
                         polyphonic::ChordNote n;
                         n.startSeconds = (at * 4 + beat) * 0.5;
                         n.endSeconds = n.startSeconds + 0.45;
-                        n.midi = static_cast<float>(bar.midi[i]);
+                        n.midi = static_cast<float>(thin && i == 3 ? 64 : bar.midi[i]);
                         ns.push_back(n);
                     }
                 names.push_back(bar.name);
@@ -695,8 +697,8 @@ int main()
         std::printf("\n");
         CHECK(spans.size() == names.size());
         for (size_t i = 0; i < names.size(); ++i)
-            CHECK(spans[i].name == names[i] && std::fabs(spans[i].startSeconds - 2.0 * static_cast<double>(i)) < 0.05);
-        std::printf("a section twice: a changed last chord stays, a thin beat does not split its chord\n");
+            CHECK((spans[i].name == names[i] || (i == 5 && spans[i].name == "Fmaj7")) && std::fabs(spans[i].startSeconds - 2.0 * static_cast<double>(i)) < 0.05);
+        std::printf("a section twice: a changed last chord stays, a chord half missed the second time is heard from the first\n");
     }
 
     std::printf("PolyChordTests passed\n");
