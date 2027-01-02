@@ -50,6 +50,10 @@ public:
   /** The host's chord track, in host timeline seconds; empty: none (the
    *  chords come from the take). */
   void setHostChords(std::vector<polyphonic::ChordSpan> timelineChords);
+  /** What a bass plays on another track, in host timeline seconds: evidence for the chords' roots (Models/BassLine.h). Empty: none. */
+  void setBassLine(std::vector<polyphonic::ChordNote> timelineNotes);
+  /** ... in the time of a clip whose zero lies at `zeroSeconds` of the timeline. */
+  std::vector<polyphonic::ChordNote> bassLineFrom(double zeroSeconds) const;
   /** With a host that shares its chord track (ChordLink.h) the lane is its, also while it is empty. */
   void setLinked(bool on) { linked = on; }
   bool hasHostChords() const { return !hostChords.empty(); }
@@ -117,6 +121,8 @@ private:
   Project *project = nullptr;
   std::vector<polyphonic::ChordSpan> hostChords; // timeline seconds
   bool linked = false;
+  std::vector<polyphonic::ChordNote> bassLine; // timeline seconds
+  double timelineOffset() const { return coordMapper != nullptr ? coordMapper->getTimelineDisplayOffset() : 0.0; }
 
   // The host's chords in project time, and the offset they were placed with.
   std::vector<polyphonic::ChordSpan> hostProjectChords;
@@ -130,6 +136,7 @@ private:
   std::shared_ptr<const PolyphonicTake> take;
   Project::PolyphonicEdits edits;
   Grid detectedGrid;
+  double detectedOffset = 0.0; // (where the bass line was placed with)
 
   // The chords of the user's segmentation, and what they were computed from.
   std::vector<polyphonic::ChordSpan> segmented;
@@ -137,6 +144,7 @@ private:
   std::shared_ptr<const PolyphonicTake> segmentedTake;
   Project::PolyphonicEdits segmentedEdits;
   std::vector<double> segmentedBoundaries;
+  double segmentedOffset = 0.0;
 
   std::optional<double> hoverSplit, hoverMerge;
 };

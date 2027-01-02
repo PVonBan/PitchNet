@@ -7,6 +7,7 @@
 #include "TestAssert.h"
 
 #include <cmath>
+#include <limits>
 #include <cstdio>
 #include <map>
 #include <string>
@@ -699,6 +700,77 @@ int main()
         for (size_t i = 0; i < names.size(); ++i)
             CHECK((spans[i].name == names[i] || (i == 5 && spans[i].name == "Fmaj7")) && std::fabs(spans[i].startSeconds - 2.0 * static_cast<double>(i)) < 0.05);
         std::printf("a section twice: a changed last chord stays, a chord half missed the second time is heard from the first\n");
+    }
+
+    // ---- a bass on another track: the root where the take's own notes leave it open, nothing where it isn't this song's ----
+    {
+        const auto note = [](double a, double b, int midi) {
+            polyphonic::ChordNote n;
+            n.startSeconds = a;
+            n.endSeconds = b;
+            n.midi = static_cast<float>(midi);
+            return n;
+        };
+        // rootless voicings, two seconds each: E G B D is Em7 by itself, over a C it is a Cmaj9; A C E G is Am7 or C6
+        const std::vector<std::vector<int>> bars = { { 57, 60, 64, 67 }, { 57, 60, 65, 69 }, { 57, 60, 64, 67 }, { 55, 59, 62, 67 } };
+        const int roots[2][4] = { { 48, 41, 45, 43 }, { 45, 41, 48, 43 } };
+        polyphonic::ChordOptions grid;
+        grid.beatSeconds = 0.5;
+        std::vector<polyphonic::ChordNote> take;
+        for (size_t i = 0; i < bars.size(); ++i)
+            for (int beat = 0; beat < 4; ++beat)
+                for (int m : bars[i])
+                    take.push_back(note(2.0 * static_cast<double>(i) + 0.5 * beat, 2.0 * static_cast<double>(i) + 0.5 * beat + 0.45, m));
+        const auto alone = polyphonic::detectChords(take, grid);
+        CHECK(alone.size() == 4);
+        for (const auto& line : roots)
+        {
+            std::vector<polyphonic::ChordNote> bass;
+            for (int i = 0; i < 4; ++i)
+                for (int beat = 0; beat < 4; ++beat)
+                    bass.push_back(note(2.0 * i + 0.5 * beat, 2.0 * i + 0.5 * beat + 0.45, line[i] - 12));
+            const auto with = polyphonic::detectChords(take, grid, bass);
+            CHECK(with.size() == 4);
+            for (size_t i = 0; i < 4; ++i)
+            {
+                if (with[i].chord.root != line[i] % 12)
+                    std::printf("  over %d: %s, by itself %s\n", line[i] % 12, with[i].name.c_str(), alone[i].name.c_str());
+                CHECK(with[i].chord.root == line[i] % 12);                  // (C6 over a C, Am7 over an A: the same notes)
+                CHECK(std::fabs(with[i].startSeconds - 2.0 * static_cast<double>(i)) < 0.05);
+                // the bass track is evidence, not a part of the chord: what is under it is the take's own lowest note
+                CHECK(with[i].chord.bass == alone[i].chord.bass || with[i].chord.bass == with[i].chord.root);
+            }
+            // the same through the user's own segmentation
+            const auto over = polyphonic::chordsOver(take, { 0.0, 2.0, 4.0, 6.0, 8.0 }, bass);
+            CHECK(over.size() == 4);
+            for (size_t i = 0; i < 4; ++i)
+                CHECK(over[i].chord.root == line[i] % 12);
+        }
+        // no bass, a silent one, one before the take: as without
+        CHECK(polyphonic::detectChords(take, grid, {}) == alone);
+        CHECK(polyphonic::detectChords(take, grid, { note(-9.0, -8.0, 33) }) == alone);
+        // triads that leave no doubt, over a pedal, over a line a tritone off, and with a note that is no number: as without
+        std::vector<polyphonic::ChordNote> plain, pedal, off;
+        const int triads[8] = { 48, 53, 55, 48, 53, 48, 55, 48 };
+        for (int i = 0; i < 8; ++i)
+        {
+            for (int k : { 0, 4, 7, 12 })
+                plain.push_back(note(2.0 * i, 2.0 * i + 1.9, triads[i] + k));
+            pedal.push_back(note(2.0 * i, 2.0 * i + 1.9, 36));
+            off.push_back(note(2.0 * i, 2.0 * i + 1.9, triads[i] - 18));
+        }
+        const auto clear = polyphonic::detectChords(plain, grid);
+        CHECK(clear.size() == 8);
+        for (auto* line : { &pedal, &off })
+        {
+            line->push_back(note(1.0, 2.0, 40));
+            line->back().midi = std::numeric_limits<float>::quiet_NaN();
+            const auto with = polyphonic::detectChords(plain, grid, *line);
+            CHECK(with.size() == clear.size());
+            for (size_t i = 0; i < with.size(); ++i)
+                CHECK(with[i].chord == clear[i].chord);
+        }
+        std::printf("a bass track: the root where the notes leave it open; a pedal or another song's line changes nothing\n");
     }
 
     std::printf("PolyChordTests passed\n");

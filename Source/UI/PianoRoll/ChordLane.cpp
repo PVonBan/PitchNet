@@ -38,6 +38,26 @@ void ChordLane::setHostChords(std::vector<polyphonic::ChordSpan> timelineChords)
   hostValid = false;
 }
 
+void ChordLane::setBassLine(std::vector<polyphonic::ChordNote> timelineNotes)
+{
+  if (timelineNotes.empty() && bassLine.empty())
+    return;
+  bassLine = std::move(timelineNotes);
+  detectedValid = false;
+  segmentedValid = false;
+}
+
+std::vector<polyphonic::ChordNote> ChordLane::bassLineFrom(double zeroSeconds) const
+{
+  auto notes = bassLine;
+  for (auto &n : notes)
+  {
+    n.startSeconds -= zeroSeconds;
+    n.endSeconds -= zeroSeconds;
+  }
+  return notes;
+}
+
 bool ChordLane::isSegmentedByUser() const
 {
   return !showsHostChords() && project != nullptr && project->isPolyphonic() &&
@@ -81,10 +101,11 @@ const std::vector<polyphonic::ChordSpan> &ChordLane::getChords(const Grid &grid)
   const auto &currentEdits = project->getPolyphonicEdits();
   const auto &boundaries = project->getChordBoundaries();
   if (segmentedValid && currentTake == segmentedTake && currentEdits == segmentedEdits &&
-      boundaries == segmentedBoundaries)
+      boundaries == segmentedBoundaries && (bassLine.empty() || segmentedOffset == timelineOffset()))
     return segmented;
 
-  segmented = polyphonic::chordsOver(notesOf(*currentTake), boundaries);
+  segmented = polyphonic::chordsOver(notesOf(*currentTake), boundaries, bassLineFrom(timelineOffset()));
+  segmentedOffset = timelineOffset();
   segmentedValid = true;
   segmentedTake = currentTake;
   segmentedEdits = currentEdits;
@@ -107,7 +128,8 @@ const std::vector<polyphonic::ChordSpan> &ChordLane::getDetectedChords(const Gri
   }
 
   const auto &currentEdits = project->getPolyphonicEdits();
-  if (detectedValid && currentTake == take && grid == detectedGrid && currentEdits == edits)
+  if (detectedValid && currentTake == take && grid == detectedGrid && currentEdits == edits &&
+      (bassLine.empty() || detectedOffset == timelineOffset()))
     return detected;
 
   const auto notes = notesOf(*currentTake);
@@ -115,7 +137,8 @@ const std::vector<polyphonic::ChordSpan> &ChordLane::getDetectedChords(const Gri
   options.beatSeconds = grid.beatSeconds;
   options.gridOriginSeconds = grid.originProjectSeconds;
   options.beatsPerBar = grid.beatsPerBar;
-  detected = polyphonic::detectChords(notes, options);
+  detected = polyphonic::detectChords(notes, options, bassLineFrom(timelineOffset()));
+  detectedOffset = timelineOffset();
   flats = polyphonic::keyPrefersFlats(notes);
 
   detectedValid = true;

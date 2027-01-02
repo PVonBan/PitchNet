@@ -227,6 +227,11 @@ public:
   const Project *getAraProjectForPreview(PitchNetAudioModification *modification,
                                          std::uint64_t &revision,
                                          bool &fromCanvas);
+  // The same Project for reading its notes only: no audio is fetched for it.
+  // A saved one that is not loaded yet is loaded when `restore` says so.
+  const Project *getAraProjectNotes(PitchNetAudioModification *modification,
+                                    std::uint64_t &revision, bool &fromCanvas,
+                                    bool restore);
   void updateAraTrackAnalysisQueue(const std::vector<juce::ARAPlaybackRegion *> &regions);
   void cancelAraTrackAnalysisQueue();
   bool isAraCanvasWorkerRunning() const;

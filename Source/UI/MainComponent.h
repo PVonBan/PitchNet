@@ -327,6 +327,7 @@ public:
   void updateHostMusicalTimeline(bool available, double bpm, int numerator,
                                  int denominator, bool hasSignature) override;
   void updateHostChords(const std::vector<polyphonic::ChordSpan> &chords) override;
+  void updateBassLine(std::vector<polyphonic::ChordNote> notes) override { pianoRoll.setBassLine(std::move(notes)); }
   void updateHostTempoMap(std::vector<std::pair<double, double>> quartersAndSeconds) override;
   void updateHostLoopRange(double startQuarter, double endQuarter,
                            double bpm, bool enabled, bool hasRange) override;

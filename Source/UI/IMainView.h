@@ -236,6 +236,9 @@ public:
   // (kARAContentTypeSheetChords), in host timeline seconds. Empty when the
   // host has none; the plug-in then shows no chord track.
   virtual void updateHostChords(const std::vector<polyphonic::ChordSpan> &chords) = 0;
+  // The notes of a bass on another track, in host timeline seconds: evidence
+  // for the take's chords. Empty when there is none.
+  virtual void updateBassLine(std::vector<polyphonic::ChordNote> notes) = 0;
   // The host's tempo map, as quarters and seconds; empty when it gives none.
   virtual void updateHostTempoMap(std::vector<std::pair<double, double>> quartersAndSeconds) = 0;
   // In quarters, as the host gives it: seconds come from its tempo map, or from

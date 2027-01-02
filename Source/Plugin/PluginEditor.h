@@ -95,6 +95,9 @@ private:
         const std::vector<juce::ARAPlaybackRegion*>& regions,
         const std::vector<MainViewRegionEntry>& entries,
         const juce::String& activeKey);
+    // The bass among the other tracks, if there is one: its notes help to tell
+    // the chords of the take on the canvas. Looked for once a second.
+    void publishAraBassLine(const juce::ARARegionSequence* activeSequence);
     // ARAEditorView::Listener. When the host selection changes, switch the
     // canvas to the selected region's per-region Project (each region/track is
     // analysed and edited independently). Format-agnostic: works in AAX/VST3/AU.
@@ -120,6 +123,8 @@ private:
     std::pair<double, double> lastFocusedSelectionSpan { 0.0, 0.0 };
     void focusActiveRegionForSelection(bool force);
     bool regionListPublished = false;
+    juce::String lastBassSignature;
+    int bassCountdown = 0;
     struct RegionPreviewCacheEntry {
         const Project* project = nullptr;
         bool fromCanvas = false;
