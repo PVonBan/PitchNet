@@ -1307,6 +1307,35 @@ int main()
             c4 += nearest == 60.0f ? 1 : 0;
         }
         CHECK(active == 6 && c4 == 2);
+        // the second look: the octave over a louder, ringing note, never struck and barely believed, is a candidate, not a note
+        {
+            std::vector<float> low(static_cast<size_t>(2.0 * kRate), 0.0f);
+            addTone(low, midiToHz(48), 0.2, 1.6, 0.25);
+            polyphonic::NoteEvidence octave;
+            for (int t = 0; t < 172; ++t)
+            {
+                const float sec = static_cast<float>(t * 256.0 / 22050.0);
+                octave.frameTimes.push_back(sec);
+                for (int k = 0; k < 88; ++k)
+                {
+                    const bool on = k == 27 && sec >= 0.2f && sec < 1.8f, ghost = k == 39 && sec >= 0.7f && sec < 0.9f;
+                    octave.note.push_back(on ? 0.97f : ghost ? 0.77f : 0.02f);
+                    octave.onset.push_back(on && sec < 0.215f ? 0.95f : 0.02f);
+                }
+            }
+            auto without = pm;
+            without.secondLook = false;
+            for (const bool look : { true, false })
+            {
+                const auto B = polyphonic::analyze(low.data(), static_cast<int>(low.size()), look ? pm : without, &octave);
+                CHECK(B.notes.size() == 2);                    // nothing is lost: what is taken back stays a candidate
+                for (const auto& n : B.notes)
+                {
+                    CHECK(n.active == (!look || n.medianMidi() < 54.0f));
+                    CHECK(n.active == (n.probability >= pm.activationThreshold));
+                }
+            }
+        }
         // a tone halfway between two keys, with both of them lit, is one note at its real pitch
         {
             std::vector<float> between(static_cast<size_t>(2.0 * kRate), 0.0f);

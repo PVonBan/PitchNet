@@ -106,6 +106,8 @@ bool detectNotes(detail::Context& ctx, const float* mono, int numSamples, const 
         report(0.4f);
         followTails(ctx, active);
         refineCandidates(ctx, inactive, 35.0f);
+        if (ctx.p.secondLook)
+            secondLookAt(ctx, *getEvidence(), active, inactive);
         report(0.6f);
     }
     else

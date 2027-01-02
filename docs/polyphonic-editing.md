@@ -445,22 +445,39 @@ over some. On the two players and the songs held back:
 
 GuitarSet marks a note's start about 17 ms after its attack; training takes that off, or the detector would learn to be late.
 
+**A second look, since 2027-01-01** (`PolySecondLook.cpp`, the numbers in `PolySecondLookModel.h` made by `research/second_look.py`).
+Once all notes are there, each note and each half-believed candidate is weighed again, by 120 small decision trees, on its own evidence and
+on what sounds around it: whether its key was sounding just before, whether a louder note an octave or a twelfth below explains it, what
+starts with it. A note taken back stays a candidate for Note Assignment. Found / right among those reported, with the same detector; the
+players and songs held back, and each instrument judged by trees that never heard it:
+
+| | without | with |
+|---|---|---|
+| strummed chords, players held back | 86.4 / 85.5 % | 86.7 / 86.7 % |
+| solos, players held back | 92.2 / 89.9 % | 92.9 / 90.1 % |
+| a band playing together (64 mixtures) | 81.7 / 83.4 % | 85.0 / 91.6 % |
+| chords and lines on other instruments (576) | 94.0 / 92.9 % | 94.5 / 93.9 % |
+
+Here a start counts within 50 ms. What helps is the notes around; the chord read under the note added nothing. Tried and dropped the same
+day: four hearings of the take (shifted, retuned) averaged, +0.4 in F1 for four times the work; `decodeKeep` 0.3 alone (it is used with
+the second look); 150 more minutes of training with more bands (strums +0.3, stacked fourths -1.1).
+
 **Chord names, since 2027-01-01** (`PolyChords.cpp`; the numbers in `PolyChordModel.h` are made by `research/fit_chords.py`). Each pitch
 class has two weights in a beat: as struck there, and as ringing on from before. How likely each is for a root, a third, a fifth, a
 seventh, an extension or a note outside the chord was measured on the same tuning takes and on random chords. The best chain of chords is
 found beat by beat, then each stretch is read again as a whole. By the time the chords last, on the takes held back, against the chords
 really played (C6 and Am7 are the same notes and both right; the reader before matched templates by cosine):
 
-| | before | now |
-|---|---|---|
-| root | 80.5 % | 85.7 % |
-| major / minor | 76.2 % | 87.4 % |
-| full name | 61.3 % | 70.6 % |
-| bass | 68.8 % | 78.9 % |
-| chord changes within 0.25 s, F1 | 65.3 % | 78.8 % |
+| | before | now | and with the second look |
+|---|---|---|---|
+| root | 80.5 % | 85.7 % | 86.9 % |
+| major / minor | 76.2 % | 87.4 % | 89.3 % |
+| full name | 61.3 % | 70.6 % | 72.3 % |
+| bass | 68.8 % | 78.9 % | 80.2 % |
+| chord changes within 0.25 s, F1 | 65.3 % | 78.8 % | 79.5 % |
 
-With every note known the full name comes to 74 %: the annotation names every note in passing. Without a tempo: root 79 %, major / minor
-85 %. From random known notes (`research/chord_names.cpp`): common chords 98 %, under a melody 94 % (85 % before), inversions 87 % (83 %),
+With every note known the full name comes to 74 %: the annotation names every note in passing. Without a tempo: root 80 %, major / minor
+87 %. From random known notes (`research/chord_names.cpp`): common chords 98 %, under a melody 94 % (85 % before), inversions 87 % (83 %),
 extended 91 % (90 %). Tried and dropped: the key as a prior, counting a struck note as an event whatever its length.
 
 A doubtful reading (`ChordSpan::unsure`, `research/chord_doubt.py`) is drawn as a dashed orange outline: about one chord in ten, half of

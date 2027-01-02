@@ -8,6 +8,7 @@
 //     --dump-shares STEMS NOTES OUT       ShareNet training data: STEMS holds the notes' own recordings (raw float32, one after
 //                                        another, each as long as the input), NOTES their "midi onset offset" lines
 //     --decode ON,KEEP,ONSET             thresholds of the learned detector (Params::decodeOn ...)
+//     --no-second-look                   the detector's notes without the second look (PolySecondLook.cpp)
 //     --notes-only                       find the notes, no sound model (quick; for scoring)
 //     --hold SHARE                        Params::bodyHold
 //     --formant NOTE:SEMITONES            NoteEdit::formant
@@ -134,6 +135,7 @@ int main(int argc, char** argv)
     float tail = -1.0f, hold = -1.0f;
     int whole = -1, wholeRun = 6;
     double wholeSplit = 0.0;
+    bool noSecondLook = false;
     float decode[3] = {-1.0f, 0.0f, 0.0f};
     bool printCandidates = false;
     bool takeBackground = false;
@@ -156,6 +158,7 @@ int main(int argc, char** argv)
         else if (a == "--whole") { const auto v = next(); if (std::sscanf(v.c_str(), "%d,%lf,%d", &whole, &wholeSplit, &wholeRun) < 2) return 2; }
         else if (a == "--tail") tail = static_cast<float>(std::atof(next().c_str()));
         else if (a == "--decode") { const auto v = next(); if (std::sscanf(v.c_str(), "%f,%f,%f", &decode[0], &decode[1], &decode[2]) != 3) { std::fprintf(stderr, "--decode ON,KEEP,ONSET\n"); return 2; } }
+        else if (a == "--no-second-look") noSecondLook = true;
         else if (a == "--shares") sharesPath = next();
         else if (a == "--dump-shares") { stemsPath = next(); stemNotes = next(); sharesOut = next(); }
         else if (a == "--model") modelPath = next();
@@ -265,6 +268,7 @@ int main(int argc, char** argv)
     params.detectionMode = detectionMode;
     if (activationThreshold >= 0.0f)
         params.activationThreshold = params.guidedActivationThreshold = activationThreshold;
+    params.secondLook = !noSecondLook;
     if (decode[0] >= 0.0f) { params.decodeOn = decode[0]; params.decodeKeep = decode[1]; params.decodeOnset = decode[2]; }
     if (hold >= 0.0f) params.bodyHold = hold;
     if (whole >= 0) { params.wholeNotes = whole; params.wholeSplitHz = wholeSplit; params.wholeRun = wholeRun; }
