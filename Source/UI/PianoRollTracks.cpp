@@ -12,15 +12,10 @@
 
 namespace
 {
-bool usable(const TrackPitchMacroTarget& target)
-{
-  return target.project != nullptr && !target.project->isPolyphonic() && (!target.isValid || target.isValid());
-}
-
 bool anySelected(const std::vector<TrackPitchMacroTarget>& targets)
 {
   for (const auto& target : targets)
-    if (usable(target))
+    if (target.project != nullptr && !target.project->isPolyphonic() && (!target.isValid || target.isValid()))
       for (const auto& note : target.project->getNotes())
         if (!note.isRest() && note.isSelected())
           return true;
@@ -41,7 +36,7 @@ bool PianoRollComponent::hasJoinedTargets(const std::vector<TrackPitchMacroTarge
 
 std::vector<TrackPitchMacroTarget> PianoRollComponent::joinedEditTargets() const
 {
-  if (!trackViewMode || !getTrackEditTargets || project == nullptr || project->isPolyphonic())
+  if (!trackViewMode || !getTrackEditTargets || project == nullptr)
     return {};
   auto targets = getTrackEditTargets();
   return hasJoinedTargets(targets) ? targets : std::vector<TrackPitchMacroTarget>{};
@@ -90,7 +85,7 @@ void PianoRollComponent::addFollowers(const std::vector<TrackPitchMacroTarget>& 
     return;
   std::vector<TrackTogether::Sung> moved, lead;
   for (const auto& target : targets)
-    if (!target.joined && usable(target))
+    if (!target.joined && isLine(target))
       for (const auto& note : target.project->getNotes())
         if (!note.isRest())
         {
@@ -100,7 +95,7 @@ void PianoRollComponent::addFollowers(const std::vector<TrackPitchMacroTarget>& 
           moved.push_back(moves ? lead.back() : TrackTogether::Sung{0.0, -1.0, 0.0f});
         }
   for (const auto& target : targets)
-    if (target.joined && usable(target))
+    if (target.joined && isLine(target))
       for (auto* note : collectPitchMacroNotes(*target.project, true, target.frames))
       {
         if (std::any_of(notes.begin(), notes.end(), [&](const auto& item) { return item.note == note; }))
@@ -161,12 +156,30 @@ void PianoRollComponent::commitTrackEdits(std::vector<TrackNoteEdit> edits, cons
       safe->repaint();
     }});
   }
+  commitParts(std::move(parts), name);
+}
+
+void PianoRollComponent::commitParts(std::vector<TracksAction::Part> parts, const juce::String& name)
+{
   if (parts.empty())
     return;
+  if (polyStepOpen)
+  {
+    for (auto& part : parts)
+      lineStep.push_back(std::move(part));
+    if (polyStepName.isEmpty())
+      polyStepName = name;
+    return;
+  }
   auto action = std::make_unique<TracksAction>(std::move(parts), name);
   action->redo();
   if (undoManager)
     undoManager->addAction(std::move(action));
+}
+
+bool PianoRollComponent::anyTrackSelection() const
+{
+  return (isPolyphonicActive() && !polyphonicLayer->getSelection().empty()) || anyPolyTrackSelection() || anySelected(joinedEditTargets());
 }
 
 bool PianoRollComponent::nudgeTracksTogether(float semitones)
@@ -176,12 +189,13 @@ bool PianoRollComponent::nudgeTracksTogether(float semitones)
     return false;
   std::vector<TrackGestureNote> notes;
   for (const auto& target : targets)
-    if (usable(target))
+    if (isLine(target))
       for (auto* note : collectPitchMacroNotes(*target.project, true, target.frames))
         if (note->isSelected())
           notes.push_back({note, target.project, note->getMidiNote(), note->getMidiNote()});
   addFollowers(targets, notes);
-  if (std::none_of(notes.begin(), notes.end(), [&](const auto& item) { return item.owner != project; }))
+  syncPolyTracks();
+  if (!anyPolyTrackSelection() && std::none_of(notes.begin(), notes.end(), [&](const auto& item) { return item.owner != project; }))
     return false; // this clip's alone: as ever
   std::vector<TrackNoteEdit> edits;
   for (const auto& item : notes)
@@ -193,7 +207,8 @@ bool PianoRollComponent::nudgeTracksTogether(float semitones)
                               (item.follows ? followingMidi(item.midi, semitones) : item.midi + semitones) + offset) - offset;
     edits.push_back({item.note, item.owner, before, after});
   }
-  commitTrackEdits(std::move(edits), targets, "Nudge Note Pitch");
+  forPolyphonicTracks([semitones](PolyphonicNoteLayer& layer, double) { layer.shiftSelectionSemitones(semitones, "Transpose Notes"); },
+                      [&] { commitTrackEdits(std::move(edits), targets, "Nudge Note Pitch"); });
   updatePitchToolHandlesFromSelection();
   updatePreviewButtonBounds();
   return true;
@@ -204,10 +219,10 @@ bool PianoRollComponent::quantizeTracksTogether(float amount, const TimeGrid& gr
   const auto targets = joinedEditTargets();
   if (targets.empty())
     return false;
-  const bool selected = anySelected(targets);
+  const bool selected = anyTrackSelection();
   std::vector<TrackNoteEdit> edits;
   for (const auto& target : targets)
-    if (usable(target))
+    if (isLine(target))
       for (const auto& state : quantizedTiming(*target.project, selected, timelineToProject(target.hostOffsetSeconds), amount, grid))
       {
         const auto before = TrackNoteState::of(*state.note);
@@ -223,12 +238,12 @@ bool PianoRollComponent::levelTracksTogether(float quietUp, float loudDown)
   const auto targets = joinedEditTargets();
   if (targets.empty())
     return false;
-  const bool selected = anySelected(targets);
+  const bool selected = anyTrackSelection();
   auto safe = juce::Component::SafePointer<PianoRollComponent>(this);
   std::vector<TracksAction::Part> parts;
   for (const auto& target : targets)
   {
-    if (!usable(target))
+    if (!isLine(target))
       continue;
     auto notes = collectPitchMacroNotes(*target.project, true, target.frames);
     if (selected)
@@ -254,13 +269,7 @@ bool PianoRollComponent::levelTracksTogether(float quietUp, float loudDown)
         gainedit::noteGains(*target.project, notes, before, after, balances, balances, changed, "Level Notes");
     parts.push_back({target.isValid, [gains](bool redo) { redo ? gains->redo() : gains->undo(); }});
   }
-  if (!parts.empty())
-  {
-    auto action = std::make_unique<TracksAction>(std::move(parts), "Level Notes");
-    action->redo();
-    if (undoManager)
-      undoManager->addAction(std::move(action));
-  }
+  commitParts(std::move(parts), "Level Notes");
   return true;
 }
 
@@ -270,7 +279,7 @@ PianoRollComponent::matchedToLead(const std::vector<TrackPitchMacroTarget>& targ
   std::vector<TrackTogether::Sung> lead;
   std::vector<TrackPitchMacroTarget> others;
   for (const auto& target : targets)
-    if (usable(target))
+    if (isLine(target))
     {
       if (target.joined)
         others.push_back(target);
@@ -345,9 +354,12 @@ void PianoRollComponent::selectAllTogether()
   if (targets.empty())
     return;
   for (const auto& target : targets)
-    if (usable(target))
+    if (isLine(target))
       for (auto* note : collectPitchMacroNotes(*target.project, true, target.frames))
         note->setSelected(true);
+  syncPolyTracks();
+  for (auto& track : polyTracks)
+    track.layer->selectAll();
   trackGestureTargets = std::move(targets);
   syncTrackPreviewSelection();
 }

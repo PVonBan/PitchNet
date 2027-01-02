@@ -9,6 +9,8 @@
 inline std::vector<Note*> collectPitchMacroNotes(
     Project& project, bool trackMode, const std::vector<juce::Range<int>>& windows)
 {
+  if (project.isPolyphonic())
+    return {}; // (its notes are the chord engine's)
   auto& notes = project.getNotes();
   const bool selected = !trackMode && std::any_of(notes.begin(), notes.end(),
       [](const Note& note) { return !note.isRest() && note.isSelected(); });

@@ -180,7 +180,6 @@
   "tracks.others_follow_tip": "Moving a note of the track shown takes what the ticked tracks sing with it along",
   "tracks.match_to_lead": "Match to lead...",
   "tracks.match_to_lead_tip": "Draws the ticked tracks' tuning and timing to the track shown",
-  "tracks.joined_polyphonic": "Tracks with chords are edited together with each other, not with single lines.",
   "match.tuning": "Tuning",
   "match.timing": "Timing",
   "param.detect_again": "Detect again",

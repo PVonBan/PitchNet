@@ -149,6 +149,16 @@ int main()
     CHECK(up(one, 2) == -2.0f && up(two, 2) == -2.0f && up(one, 1) == 0.0f);
     history.undo();
     CHECK(clean(one) && clean(two) && !history.canUndo());
+    // sideways: both go by the same time, one undo
+    drag(at(0.5, 64), {0.25f * roll.getPixelsPerSecond(), 0});
+    const auto moved = [](const Project& p, int note) {
+        const auto it = p.getPolyphonicEdits().find(note);
+        return it != p.getPolyphonicEdits().end() ? it->second.timeOffsetSeconds : 0.0;
+    };
+    CHECK(std::abs(moved(one, 2) - 0.25) < 0.01 && std::abs(moved(two, 2) - moved(one, 2)) < 1e-6);
+    CHECK(up(one, 2) == 0.0f && up(two, 2) == 0.0f && moved(one, 1) == 0.0 && moved(two, 1) == 0.0);
+    history.undo();
+    CHECK(clean(one) && clean(two) && !history.canUndo());
     // and a click takes the one
     drag(at(0.5, 64), {});
     CHECK(press(juce::KeyPress::downKey) && up(one, 2) == -1.0f && clean(two));

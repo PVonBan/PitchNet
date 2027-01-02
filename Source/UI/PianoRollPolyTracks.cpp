@@ -1,8 +1,9 @@
-// Several chord tracks edited together: each ticked polyphonic clip has a note layer of its own on the canvas, and a command, a
+// Several chord tracks, and chord tracks with vocal ones, edited together: each ticked polyphonic clip has a note layer of its own on the canvas, and a command, a
 // macro, a drag or a changed chord reaches all of them as one undo step.
 #include "../Undo/PolyphonicEditAction.h"
 #include "../Undo/TracksAction.h"
 #include "../Utils/Localization.h"
+#include "../Utils/PitchMacroScope.h"
 #include "PianoRollComponent.h"
 
 double PianoRollComponent::polyTrackZero(const PolyTrack& track) const { return timelineToProject(track.target.hostOffsetSeconds); }
@@ -10,7 +11,7 @@ double PianoRollComponent::polyTrackZero(const PolyTrack& track) const { return 
 bool PianoRollComponent::syncPolyTracks()
 {
   std::vector<PolyTrack> now;
-  if (trackViewMode && getTrackEditTargets && isPolyphonicActive() && !polyphonicLayer->isAssignmentMode())
+  if (trackViewMode && getTrackEditTargets && project != nullptr && !(isPolyphonicActive() && polyphonicLayer->isAssignmentMode()))
     for (auto& target : getTrackEditTargets())
     {
       if (!target.joined || target.project == nullptr || target.project == project || !target.project->isPolyphonic() ||
@@ -74,15 +75,18 @@ void PianoRollComponent::closePolyStep()
 {
   polyStepOpen = false;
   auto edits = std::move(polyStep);
+  auto parts = std::move(lineStep);
+  const auto name = std::exchange(polyStepName, juce::String());
   polyStep.clear();
-  if (edits.empty())
+  lineStep.clear();
+  if (edits.empty() && parts.empty())
     return;
   juce::Component::SafePointer<PianoRollComponent> safe(this);
-  if (edits.size() == 1 && edits.front().owner == project)
+  if (parts.empty() && edits.size() == 1 && edits.front().owner == project)
   {
     // the track on the canvas alone: as ever
     if (undoManager)
-      undoManager->addAction(std::make_unique<PolyphonicEditAction>(*project, edits.front().before, edits.front().after, polyStepName, [safe] {
+      undoManager->addAction(std::make_unique<PolyphonicEditAction>(*project, edits.front().before, edits.front().after, name, [safe] {
         if (safe != nullptr)
           safe->polyphonicEditsChanged();
       }));
@@ -94,7 +98,6 @@ void PianoRollComponent::closePolyStep()
     return;
   }
   const auto targets = getTrackEditTargets ? getTrackEditTargets() : std::vector<TrackPitchMacroTarget>{};
-  std::vector<TracksAction::Part> parts;
   for (const auto& edit : edits)
   {
     const auto target = std::find_if(targets.begin(), targets.end(), [&](const auto& t) { return t.project == edit.owner; });
@@ -121,36 +124,37 @@ void PianoRollComponent::closePolyStep()
   }
   if (parts.empty())
     return;
-  auto action = std::make_unique<TracksAction>(std::move(parts), polyStepName);
-  action->redo();
-  if (undoManager)
-    undoManager->addAction(std::move(action));
+  commitParts(std::move(parts), name);
 }
 
-void PianoRollComponent::forPolyphonicTracks(const std::function<void(PolyphonicNoteLayer&, double)>& f)
+void PianoRollComponent::forPolyphonicTracks(const std::function<void(PolyphonicNoteLayer&, double)>& f, const std::function<void()>& lines)
 {
   syncPolyTracks();
   // Selected notes anywhere: a take without any is left alone (to one take on its own, none selected means all).
-  bool selected = !polyphonicLayer->getSelection().empty();
-  for (const auto& track : polyTracks)
-    selected = selected || !track.layer->getSelection().empty();
+  const bool selected = anyTrackSelection();
   polyStepOpen = true;
-  if (!selected || !polyphonicLayer->getSelection().empty())
+  if (isPolyphonicActive() && (!selected || !polyphonicLayer->getSelection().empty()))
     f(*polyphonicLayer, 0.0);
   for (auto& track : polyTracks)
     if (!selected || !track.layer->getSelection().empty())
       f(*track.layer, polyTrackZero(track));
+  if (lines)
+    lines();
   closePolyStep();
   if (!polyTracks.empty())
     pinnedLayer = {};
   repaint();
 }
 
+bool PianoRollComponent::anyPolyTrackSelection() const
+{
+  return std::any_of(polyTracks.begin(), polyTracks.end(), [](const auto& track) { return isAlive(track) && !track.layer->getSelection().empty(); });
+}
+
 bool PianoRollComponent::anyPolyphonicSelection()
 {
   syncPolyTracks();
-  return !polyphonicLayer->getSelection().empty() ||
-         std::any_of(polyTracks.begin(), polyTracks.end(), [](const auto& track) { return !track.layer->getSelection().empty(); });
+  return !polyphonicLayer->getSelection().empty() || anyPolyTrackSelection();
 }
 
 void PianoRollComponent::selectAllPolyphonicNotes()
@@ -160,16 +164,55 @@ void PianoRollComponent::selectAllPolyphonicNotes()
   polyphonicLayer->selectAll();
   for (auto& track : polyTracks)
     track.layer->selectAll();
+  selectAllTogether();                       // (the vocal ones)
   pinnedLayer = {};
   repaint();
 }
 
-// ---- the pointer: a note is dragged in its own take, the selected notes of the others follow its pitch; a box takes from all ----
+// ---- the pointer: a note is dragged in its own take, the selected notes of the others follow its pitch and its place in time (vocal
+// notes its pitch); a box takes from all ----
+
+bool PianoRollComponent::polyNoteAt(float worldX, float worldY) const
+{
+  return std::any_of(polyTracks.begin(), polyTracks.end(), [&](const auto& track) {
+    return isAlive(track) && track.layer->noteAt(worldX - static_cast<float>(polyTrackZero(track) * pixelsPerSecond), worldY) != -1;
+  });
+}
+
+// The ticked vocal tracks' note at a place, while the gesture's targets are `trackGestureTargets`.
+Note* PianoRollComponent::lineAt(float worldX, float worldY, Project** owner) const
+{
+  const juce::Point<float> point(worldX + pianoKeysWidth - static_cast<float>(scrollX), worldY + getHeaderHeight() - static_cast<float>(scrollY));
+  for (const auto& target : trackGestureTargets)
+    if (isLine(target))
+      for (auto* note : collectPitchMacroNotes(*target.project, true, target.frames))
+        for (const auto& bounds : trackNoteBounds(*note, *target.project))
+          if (bounds.contains(point))
+          {
+            *owner = target.project;
+            return note;
+          }
+  return nullptr;
+}
+
+// Lets go of every vocal note but one.
+void PianoRollComponent::selectLines(const Note* only)
+{
+  for (const auto& target : trackGestureTargets)
+    if (isLine(target))
+      for (auto& note : target.project->getNotes())
+        note.setSelected(&note == only);
+}
 
 void PianoRollComponent::polyMouseDown(float worldX, float worldY, const juce::ModifierKeys& mods)
 {
   polyGrabbed = nullptr;
-  if (!syncPolyTracks())
+  lineGrabbed = nullptr;
+  trackGestureNotes.clear();
+  const bool chordsActive = isPolyphonicActive(), chords = syncPolyTracks();
+  trackGestureTargets = joinedEditTargets();
+  const bool lines = std::any_of(trackGestureTargets.begin(), trackGestureTargets.end(), isLine);
+  if (!chords && !lines)
   {
     polyphonicLayer->mouseDown(worldX, worldY, mods);
     return;
@@ -178,7 +221,8 @@ void PianoRollComponent::polyMouseDown(float worldX, float worldY, const juce::M
   // (where notes lie on one another, the active track's is meant)
   const bool additive = mods.isShiftDown() || mods.isCommandDown();
   PolyTrack* other = nullptr;
-  if (polyphonicLayer->noteAt(worldX, worldY) != -1 || (!additive && polyphonicLayer->isOverStretchEdge(worldX, worldY)))
+  Project* lineOwner = nullptr;
+  if (chordsActive && (polyphonicLayer->noteAt(worldX, worldY) != -1 || (!additive && polyphonicLayer->isOverStretchEdge(worldX, worldY))))
     polyGrabbed = polyphonicLayer.get();
   else
     for (auto& track : polyTracks)
@@ -188,11 +232,38 @@ void PianoRollComponent::polyMouseDown(float worldX, float worldY, const juce::M
         other = &track;
         break;
       }
-  if (polyGrabbed == nullptr)
+  Note* line = polyGrabbed == nullptr ? lineAt(worldX, worldY, &lineOwner) : nullptr;
+  polyGrabbedAdditive = additive;
+  polyPressed = {worldX, worldY};
+  if (line != nullptr)
   {
-    polyphonicLayer->mouseDown(worldX, worldY, mods);
+    if (additive)
+      line->setSelected(!line->isSelected());
+    else
+    {
+      if (!line->isSelected())
+      {
+        clearOtherPolySelections(nullptr);
+        selectLines(line);
+      }
+      lineGrabbed = line;
+      trackGestureSnap = line->getMidiNote();
+    }
+  }
+  else if (polyGrabbed == nullptr)
+  {
+    if (chordsActive)
+      polyphonicLayer->mouseDown(worldX, worldY, mods);
     for (auto& track : polyTracks)
       track.layer->mouseDown(localX(track), worldY, mods);
+    if (!additive)
+      selectLines(nullptr);
+    trackBoxInitialSelection.clear();
+    for (const auto& target : trackGestureTargets)
+      if (isLine(target))
+        for (const auto& note : target.project->getNotes())
+          if (note.isSelected())
+            trackBoxInitialSelection.push_back(&note);
   }
   else
   {
@@ -205,13 +276,31 @@ void PianoRollComponent::polyMouseDown(float worldX, float worldY, const juce::M
     }
     // a note outside the selection is taken alone
     if (!additive && polyGrabbed->getSelection().count(polyGrabbed->noteAt(x, worldY)) == 0)
+    {
       clearOtherPolySelections(polyGrabbed);
+      selectLines(nullptr);
+    }
     polyGrabbed->mouseDown(x, worldY, mods);
   }
-  polyGrabbedAdditive = additive;
-  pinnedLayer = {};
+  if (polyGrabbed != nullptr || lineGrabbed != nullptr)
+  {
+    std::vector<Note*> activeNotes;
+    for (const auto& target : trackGestureTargets)
+      if (isLine(target))
+        for (auto* note : collectPitchMacroNotes(*target.project, true, target.frames))
+          if (note->isSelected())
+          {
+            trackGestureNotes.push_back({note, target.project, note->getMidiNote(), note->getMidiNote()});
+            if (target.project == project)
+              activeNotes.push_back(note);
+          }
+    if (!activeNotes.empty())
+      beginMacroCurvePreview(activeNotes);
+  }
+  syncTrackPreviewSelection();
 }
 
+// (the vocal tracks' selection is let go by selectLines)
 void PianoRollComponent::clearOtherPolySelections(const PolyphonicNoteLayer* keep)
 {
   if (polyphonicLayer.get() != keep)
@@ -223,63 +312,127 @@ void PianoRollComponent::clearOtherPolySelections(const PolyphonicNoteLayer* kee
 
 bool PianoRollComponent::polyDragging() const
 {
-  return polyphonicLayer->isDragging() ||
+  return lineGrabbed != nullptr || polyphonicLayer->isDragging() ||
          std::any_of(polyTracks.begin(), polyTracks.end(), [](const auto& track) { return track.layer->isDragging(); });
 }
 
 void PianoRollComponent::polyMouseDrag(float worldX, float worldY, const juce::ModifierKeys& mods)
 {
   dropDeadPolyTracks();
+  const bool chordsActive = isPolyphonicActive(), held = polyGrabbed != nullptr || lineGrabbed != nullptr;
   const auto each = [&](PolyphonicNoteLayer& layer, double zero) {
-    if (polyGrabbed == nullptr || polyGrabbed == &layer)
+    if (!held || polyGrabbed == &layer)
       layer.mouseDrag(worldX - static_cast<float>(zero * pixelsPerSecond), worldY, mods);
   };
-  each(*polyphonicLayer, 0.0);
+  if (chordsActive)
+    each(*polyphonicLayer, 0.0);
   for (auto& track : polyTracks)
     each(*track.layer, polyTrackZero(track));
-  if (polyTracks.empty())
-    return;
-  if (polyGrabbed != nullptr)
+  const auto alive = [&](const Project* owner) {
+    return std::any_of(trackGestureTargets.begin(), trackGestureTargets.end(), [&](const auto& t) { return t.project == owner && isLine(t); });
+  };
+  if (held)
   {
-    const float by = polyGrabbed->getDraggedSemitones();
-    if (polyphonicLayer.get() != polyGrabbed)
-      polyphonicLayer->previewSelectionShift(by);
+    float by = 0.0f;
+    double later = 0.0;
+    if (polyGrabbed != nullptr)
+    {
+      by = polyGrabbed->getDraggedSemitones();
+      later = polyGrabbed->getDraggedSeconds();
+    }
+    else
+    {
+      by = (polyPressed.y - worldY) / pixelsPerSemitone;
+      if (snapToSemitoneDrag != mods.isAltDown())
+        by = trackGestureSnap ? pitchEditor->getSnappedDragOffset(by, *trackGestureSnap) : std::round(by);
+    }
+    trackGestureBy = by;
+    if (chordsActive && polyphonicLayer.get() != polyGrabbed)
+      polyphonicLayer->previewSelectionMove(by, later);
     for (auto& track : polyTracks)
       if (track.layer.get() != polyGrabbed)
-        track.layer->previewSelectionShift(by);
+        track.layer->previewSelectionMove(by, later);
+    for (auto& item : trackGestureNotes)
+      if (alive(item.owner))
+        item.note->setMidiNote(item.midi + by);
+    if (!trackGestureNotes.empty())
+      refreshJoinedNotes();
   }
-  pinnedLayer = {};
+  else
+  {
+    const auto corner = [&](float x, float y) {
+      return juce::Point<float>(x + pianoKeysWidth - static_cast<float>(scrollX), y + getHeaderHeight() - static_cast<float>(scrollY));
+    };
+    const juce::Rectangle<float> box(corner(polyPressed.x, polyPressed.y), corner(worldX, worldY));
+    bool lines = false;
+    for (const auto& target : trackGestureTargets)
+      if (isLine(target))
+        for (auto* note : collectPitchMacroNotes(*target.project, true, target.frames))
+        {
+          lines = true;
+          bool in = std::find(trackBoxInitialSelection.begin(), trackBoxInitialSelection.end(), note) != trackBoxInitialSelection.end();
+          for (const auto& bounds : trackNoteBounds(*note, *target.project))
+            in = in || box.intersects(bounds);
+          note->setSelected(in);
+        }
+    if (lines)
+      syncTrackPreviewSelection();
+  }
+  if (!polyTracks.empty())
+    pinnedLayer = {};
 }
 
 void PianoRollComponent::polyMouseUp()
 {
   dropDeadPolyTracks();
-  if (polyTracks.empty() || polyGrabbed == nullptr)
+  const bool chordsActive = isPolyphonicActive();
+  if (polyGrabbed == nullptr && lineGrabbed == nullptr)
   {
-    polyphonicLayer->mouseUp();
+    if (chordsActive)
+      polyphonicLayer->mouseUp();
     for (auto& track : polyTracks)
       track.layer->mouseUp();
   }
   else
   {
-    const float by = polyGrabbed->getDraggedSemitones();
-    const bool moved = polyGrabbed->hasDragMoved();
+    const float by = polyGrabbed != nullptr ? polyGrabbed->getDraggedSemitones() : trackGestureBy;
+    const double later = polyGrabbed != nullptr ? polyGrabbed->getDraggedSeconds() : 0.0;
+    const bool moved = polyGrabbed != nullptr ? polyGrabbed->hasDragMoved() : std::abs(by) > 0.0001f;
+    endMacroCurvePreview();
     polyStepOpen = true;
-    polyGrabbed->mouseUp();
+    if (polyGrabbed != nullptr)
+      polyGrabbed->mouseUp();
     const auto follow = [&](PolyphonicNoteLayer& layer) {
       if (&layer == polyGrabbed)
         return;
       layer.endPreview();
-      layer.shiftSelectionSemitones(by, "Move Notes");
+      layer.moveSelection(by, later, "Move Notes");
     };
-    follow(*polyphonicLayer);
+    if (chordsActive)
+      follow(*polyphonicLayer);
     for (auto& track : polyTracks)
       follow(*track.layer);
+    std::vector<TrackNoteEdit> edits;
+    for (const auto& item : trackGestureNotes)
+      if (std::any_of(trackGestureTargets.begin(), trackGestureTargets.end(), [&](const auto& t) { return t.project == item.owner && isLine(t); }))
+      {
+        TrackNoteEdit edit{item.note, item.owner, TrackNoteState::of(*item.note), TrackNoteState::of(*item.note)};
+        edit.before.midi = item.midi;
+        edits.push_back(edit);
+      }
+    commitTrackEdits(std::move(edits), trackGestureTargets, "Move Notes");
     closePolyStep();
     if (!moved && !polyGrabbedAdditive)
+    {
       clearOtherPolySelections(polyGrabbed); // a click takes the one note
+      selectLines(lineGrabbed);
+      syncTrackPreviewSelection();
+    }
   }
   polyGrabbed = nullptr;
+  lineGrabbed = nullptr;
+  trackGestureBy = 0.0f;
+  trackGestureNotes.clear();
   pinnedLayer = {};
 }
 

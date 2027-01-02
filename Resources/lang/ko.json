@@ -180,7 +180,6 @@
   "tracks.others_follow_tip": "표시된 트랙의 노트를 옮기면 선택한 트랙에서 함께 부르는 노트도 옮겨집니다",
   "tracks.match_to_lead": "리드에 맞추기...",
   "tracks.match_to_lead_tip": "선택한 트랙의 튜닝과 타이밍을 표시된 트랙에 맞춥니다",
-  "tracks.joined_polyphonic": "코드 트랙은 코드 트랙끼리만 함께 편집할 수 있으며, 단선율 트랙과는 함께 편집할 수 없습니다.",
   "match.tuning": "튜닝",
   "match.timing": "타이밍",
   "param.detect_again": "다시 감지",
