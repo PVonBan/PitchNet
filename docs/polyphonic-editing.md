@@ -481,6 +481,32 @@ really played (C6 and Am7 are the same notes and both right; the reader before m
 up to two places that sound alike are read with it (the mean of their evidence). It finds roots and changes; the name is read from the
 place's own notes. GuitarSet's takes play their progression twice or more; random chords that never repeat read as before.
 
+**A bass on another track, since 2027-01-02** (`bassLine` in `PolyChords.cpp`; `PolyBassModel.h`, made by `research/bass_lines.py`). What a bass
+plays under a chord is evidence for the chord's root and for where it changes, and for nothing else: the rest of the name, and the note under a
+slash, stay the take's own. How often a bass is on the root, the fifth or elsewhere, on a chord's first beat and on the others, was counted in
+the Weimar Jazz Database (438 recorded solos with the bass's note on every beat; ODbL): walking lines, so the weights are careful ones. The line
+is believed as far as it starts the chords (read without it) on their roots more often than its notes would by chance: a pedal, or a
+track that isn't this song's, comes to next to nothing.
+
+Nobody has published real chords with a real bass beside them and both annotated, so GuitarSet's held-back takes were given lines made up
+under their sheets' chords, four each: what jazz players played under such chords (from solos not counted above), and a song's roots, fifths
+and octaves by pattern; 4 % of the notes missing, 3 % wrong. Read it as what a bass is worth if it plays like these:
+
+| | no bass | walking | a song's | a pedal | another song's |
+|---|---|---|---|---|---|
+| root | 87.2 % | 87.6 % | 89.3 % | 87.1 % | 87.0 % |
+| major / minor | 90.0 % | 90.5 % | 92.1 % | 89.9 % | 89.9 % |
+| full name | 72.4 % | 72.5 % | 72.9 % | 72.2 % | 72.2 % |
+| chord changes | 82.2 % | 82.7 % | 83.8 % | 81.9 % | 82.1 % |
+| root, without a tempo | 80.5 % | 81.2 % | 82.7 % | 80.6 % | 80.5 % |
+
+Tried and dropped: letting the bass tell the chord's other tones too (walking lines cost 0.3 of the full names), and the take's own lowest note
+saying less beside a bass (worse on the takes held back).
+
+In an ARA host the plug-in looks once a second for a bass among the other tracks that have PitchNet (`publishAraBassLine`, `Models/BassLine.h`): a
+track with "bass" in its name, or else the lowest one, if it plays below B2 for more than half of its time, analysed as a voice or as chords,
+with its edits. Changing it, moving its clip or taking it away reads the chords again.
+
 With every note known the full name comes to 74 %: the annotation names every note in passing. Without a tempo: root 80 %, major / minor
 87 %. From random known notes (`research/chord_names.cpp`): common chords 98 %, under a melody 94 % (85 % before), inversions 87 % (83 %),
 extended 91 % (90 %). Tried and dropped: the key as a prior, counting a struck note as an event whatever its length.
