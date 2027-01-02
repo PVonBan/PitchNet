@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Singers moved to another key, against the same singers really singing there.
 
-  moved_singers.py VOCALSET_WAVS pitchnet_takes OUT [--take N] [--tag NAME]
+  moved_singers.py VOCALSET_WAVS pitchnet_takes OUT [--take N] [--engine psola|neural]
 
 VocalSet (Wilkins et al. 2018, CC BY 4.0): 20 trained singers, the same scales and arpeggios on the same vowel in C and in F. Each C take is moved by the distance the
 singer really went (the median pitch says which) and set beside the F take: the change in the sound that PitchNet makes, against the change the singer makes.
@@ -13,6 +13,10 @@ import numpy as np, soundfile as sf
 from multiprocessing import Pool
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vocal_compare as c, vocal_quality as v
+
+
+ENGINE = sys.argv[sys.argv.index('--engine') + 1] if '--engine' in sys.argv else 'psola'
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')          # (the models are read from here)
 
 
 def read(p, sr=44100):
@@ -45,11 +49,10 @@ def one(j):
     if min(px[1].sum(), py[1].sum()) < 100: return None
     st = int(round(12 * np.log2(np.median(px[0][px[1]]) / np.median(py[0][py[1]]))))
     if not 2 <= abs(st) <= 9: return name, st
-    tag = ('+' if st > 0 else '') + str(st); out = os.path.join(folder, name + '_psola_' + tag + '.wav')
-    if not any(f.startswith(name) and f.endswith(tag + '.wav') for f in os.listdir(folder)):
-        subprocess.run([take, '--engines', 'psola', '--shifts', str(st), '--seconds', '60', '--keep', folder, src], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    got = [f for f in os.listdir(folder) if f.startswith(name) and f.endswith(tag + '.wav')]
-    if not got: return name, 'not moved', st, out
+    tail = f'{name}_{ENGINE}_{st}.wav'; found = lambda: [f for f in os.listdir(folder) if f.endswith(tail)]
+    if not found(): subprocess.run([take, '--engines', ENGINE, '--shifts', str(st), '--seconds', '60', '--keep', folder, src], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    got = found()
+    if not got: return name, 'not moved', st
     m = read(os.path.join(folder, got[0])); A, B, S = look(m), look(y), look(x); r = apart(A, B)
     if r is None: return name, 'no pitch shared', st
     q = [v.measure(z, 44100) for z in (x, m, y)]; same = apart(S, B)
