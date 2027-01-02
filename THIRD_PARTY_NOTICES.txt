@@ -309,6 +309,35 @@ Creative Commons Attribution 4.0 International
 mixed for training.
 
 --------------------------------------------------------------------------------
+Recordings that Resources/models/notenet.onnx, the trees in
+Source/Audio/Polyphonic/PolySecondLookModel.h and the trees in
+Source/Audio/Polyphonic/PolyHitModel.h learned from. No recording is included.
+Changes: retuned, filtered, cut, joined and mixed for training.
+--------------------------------------------------------------------------------
+URMP (notes): B. Li, X. Liu, K. Dinesh, Z. Duan, G. Sharma, "Creating a
+Multitrack Classical Music Performance Dataset for Multimodal Music Analysis",
+IEEE Transactions on Multimedia, 2018. CC0 1.0
+(https://creativecommons.org/publicdomain/zero/1.0/).
+
+TinySOL (notes): C.-E. Cella, D. Ghisi, V. Lostanlen, F. Levy, J. Fineberg,
+Y. Maresz, 2020. https://zenodo.org/record/3685367
+
+MusicNet (notes): J. Thickstun, Z. Harchaoui, S. Kakade, "Learning Features of
+Music from Scratch", ICLR 2017. https://zenodo.org/records/5120004
+
+Expanded Groove MIDI Dataset (notes, drum strokes): L. Callender, C. Hawthorne,
+J. Engel, "Improving Perceptual Quality of Drum Transcription with the Expanded
+Groove MIDI Dataset", 2020. https://magenta.tensorflow.org/datasets/e-gmd
+
+DRSKit and MuldjordKit (drum strokes, notes): DrumGizmo.
+
+TinySOL, MusicNet, the Expanded Groove MIDI Dataset and the two DrumGizmo kits: Creative Commons Attribution 4.0
+International (https://creativecommons.org/licenses/by/4.0/).
+
+Virtuosity Drums (Versilian Studios and Karoryfer Samples), Big Rusty Drums and
+Swirly Drums (Karoryfer Samples) (drum strokes, notes): CC0 1.0.
+
+--------------------------------------------------------------------------------
 Weimar Jazz Database (the six figures in
 Source/Audio/Polyphonic/PolyBassModel.h were counted in it; no part of the
 database is included)

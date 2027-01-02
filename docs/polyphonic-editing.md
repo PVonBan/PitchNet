@@ -582,11 +582,23 @@ steepest rise above 2 kHz went from 3.6 to 8.2 dB short to 2.7 to 3.7. Hard atta
 **Fades and attack speed** (`NoteShape.h`): seconds in and out, and the attack from -1 (soft) to +1 (hard), per note, on single lines
 as on chords. The recording is not let through where a swell starts.
 
+**Breath between the partials, since 2027-01-02** (`Params::breathHold`). Notes are moved partial by partial, each with the sound around it.
+Moved up, the partials stand further apart and left gaps between them with nothing in them; moved down, what lies between piled up. Now the gaps
+are filled with the sound beside them, and bands that would overlap end where they meet. Against the same instrument's real note at that
+pitch (`research/moved_notes.py`, TinySOL: flute, violin, cello, clarinet, trumpet), the sound between the partials, before -> now: a note moved
+by itself -12 st +5.6 -> +2.8 dB, +5 st -18.9 -> -2.5, +12 st -50.8 -> -4.1; everything together -12 st +5.4 -> +2.9, +12 st -6.8 -> -3.8.
+Tone, level, attack and tuning read the same.
+
 **Drums** (`DetectionMode::Percussive`). `PolyHits.cpp` finds the hits, half of them to within 0.7 ms; `PolySlices.cpp` cuts the recording
 there and plays each piece whole: moved, leveled, faded, re-pitched, muted or pasted. Nothing is separated, so an
 unedited take is the recording bit for bit. A piece rings on over the gap a later hit leaves, and a hit takes the 5 ms before
 its attack with it (its soft start used to stay behind as a tick). `research/evaluate_hits.py` on grooves of recorded drums: F1 0.96. On a
 musician's own multitracks, kick and snare microphones mixed: 288 of 292 of their main hits found.
+
+Since 2027-01-02 small decision trees (`PolyHitModel.h`, made by `research/learn_hits.py`) weigh each place a stroke may be, learned on
+five recorded kits and on real drumming (E-GMD). Strokes told from everything else, F1, each kit by trees that never heard it, before -> now:
+Virtuosity 98.0 -> 98.4, DRSKit 91.4 -> 97.2, MuldjordKit 91.1 -> 97.1, Big Rusty 93.3 -> 96.8, Swirly (brushes) 82.5 -> 90.7. Only drum takes
+use them (`findHits(..., true)`); moves of pitched notes read attacks as before.
 
 **The macros.** Pitch, timing and leveling work on single lines and chords (`Utils/CorrectionMacros.h`), previewed while
 the slider moves and undone in one step. Timing takes the grid of the song, or the hits of another track that has
