@@ -892,32 +892,11 @@ from a chromagram of the audio:
 - Time is cut into slices: a beat when the timeline is in Beats mode (the
   host's grid, or the tempo PolyTempo found; a beat under 0.3 s is read two
   at a time), a quarter of a second in Time mode.
-- Each slice gets a pitch-class profile from the notes sounding in it,
-  weighted by their level (compressed a little, exponent 0.8), by how recent
-  their attack is (a weight that falls to 0.4 over 1.5 s, so what is struck
-  now outweighs what still rings from the previous chord), and less above
-  C5 (a melody's passing notes are not the harmony); and a bass profile from
-  its lowest notes. The chord track gives each note a constant level from its
-  energy (and gain edit), not its level per frame: the per-frame levels are
-  estimates from the spectral peaks until the masks are built and the sound
-  model's afterwards, so reading them changed the chords when the masks
-  landed (standalone, where notes come first). The energy comes with the
-  notes, the same before and after the masks and in a saved project. Where
-  a note rings on past its own chord (the chord its start falls in, or the
-  next one if it is struck within 0.1 s of it), it is taken to fade
-  steadily from its attack to -20 dB at its end, so a chord left ringing
-  does not colour the one struck over it (an F ringing under a G reads G,
-  not G7). This needs the chords to know where each note's chord ends:
-  detection runs twice, the second time with the tails from the first; in
-  a segmentation the user set, the pieces say it. The fade uses only the
-  note's start, end and energy, so the chords still do not change when the
-  masks land. On four rendered progressions (96 points) this reads 64
-  right, against 68 with the model's levels, 67 with the energy and no
-  fade, and 56 with the peak estimates: the fade costs where chords share
-  tones held over the change (a held note cannot be told from a ringing
-  one without its level per frame); -40 dB cost more (61), -12 dB no longer
-  fixed the ringing case. `detectChords` still takes per-frame levels when
-  given (`chordNotes`); notes with them get no modelled fade.
+- Each note gives a slice its level (compressed), less as its attack recedes (to 0.4 over 1.5 s) and, from C5 up, to a third when it
+  is short (a melody's passing notes are not the harmony). Struck within 0.1 s before a slice it belongs to that one. What was struck
+  before the stretch being read only rings on there and is weighed apart, so an F ringing under a G reads G, not G7.
+- The chord track gives each note a constant level from its energy (and gain edit), not its level per frame: the same before and after
+  the masks are built and in a saved project, so the chords do not change when the masks land.
 - How slices become chords: "Chord names, since 2027-01-01" above. A silent slice has no chord; a slice with one pitch class lets a chord
   continue but starts none.
 - A span whose bass is mostly another chord tone is an inversion (C/E). In
