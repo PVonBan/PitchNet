@@ -68,10 +68,11 @@ def split_of(name):
 def annotations(data, name):
     d = json.load(open(next(Path(data, 'annotation').rglob(name + '.jams'))))
     notes, chords, beats = [], [], []
+    late = {'04_BN3-154-E_comp': .409, '04_Jazz1-200-B_comp': .309}.get(name, 0.)        # known faults of the set (github.com/marl/guitarset/issues/5)
     for a in d['annotations']:
         rows = a['data']
         if a['namespace'] == 'note_midi':
-            notes += [(r['time'], r['time'] + r['duration'], r['value']) for r in rows]
+            notes += [(r['time'] - late, r['time'] - late + r['duration'], r['value']) for r in rows]
         elif a['namespace'] == 'chord':
             chords.append([(r['time'], r['time'] + r['duration'], r['value']) for r in rows])
         elif a['namespace'] == 'beat_position':
