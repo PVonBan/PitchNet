@@ -8,12 +8,13 @@ It replaces Basic Pitch's note posteriorgram as the detector's evidence, on the 
 harmonics 1-7; this one has about 0.7 million, two time/frequency resolutions, harmonics up to the 12th and a second
 of context either way.
 
-    python train_notenet.py LIB OUT --init notenet.onnx --real GUITARSET --real-share .4      # go on with real guitar playing among it
+    python train_notenet.py LIB OUT --init notenet.onnx --real SETS --real-share .4      # go on with real playing among it
 
 The material is made on the fly from recorded single notes (chords.py): chords of every kind, strums, moving
 harmonies, lines and bass at once, through drive, EQ, chorus and rooms, plus synthesized singing (glides, vibrato,
-vowels). No test instrument and no user recording is in it. With --real, part of it is GuitarSet (CC BY 4.0), the tuning
-takes of evaluate_guitarset.py only: retuned, through drive, EQ and rooms, at times with a bass or a melody over it.
+vowels). No test instrument and no user recording is in it. With --real, part of it is real playing (evaluate_real.py
+lists the sets and their licences; tuning takes only): retuned, through EQ and rooms, players recorded alone mixed anew, at times with a bass, a melody
+or real drumming (E-GMD, CC BY 4.0) over it, and TinySOL's notes join the library.
 """
 import argparse, json, math, os, time
 import numpy as np, soundfile as sf
@@ -47,30 +48,74 @@ def pack(lib):
     return out, idx
 
 
-def pack_real(data, lib):
-    """GuitarSet's tuning takes (both recordings of each) at 22.05 kHz in one file, with their notes."""
-    import evaluate_guitarset as gs
+LATE = dict(guitar=.017, urmp=0., musicnet=None)     # s: the annotated starts come this much after the attack (against the onsets of the recorded
+                                                         # single notes); None: too loose to learn starts from, the notes only
+
+
+def pack_real(sets, lib):
+    """Real playing with its notes at 22.05 kHz in one file: recordings of one player that belong together (`piece`) can be mixed anew.
+    sets: evaluate_real.py's folder. Only what the scorers call tuning takes."""
+    import glob, io, re
+    import pyarrow.parquet as pq
+    import evaluate_guitarset as gs, evaluate_real as er
     out, idx = f'{lib}/real22k.i16', f'{lib}/real22k.json'
-    if not os.path.exists(idx):
-        pos, items = 0, []
-        with open(out, 'wb') as f:
-            for name in gs.takes(data):
-                if gs.split_of(name) != 'tune':
-                    continue
-                notes = gs.annotations(data, name)[0]
-                for which in ('mic', 'pickup'):
-                    x, sr = sf.read(gs.audio(data, name, which))
-                    assert sr == 2 * SR and x.ndim == 1
-                    x = resample_poly(x, 1, 2)
-                    (x / (np.abs(x).max() + 1e-9) * 32000).astype(np.int16).tofile(f)
-                    items.append(dict(name=name, at=pos, n=len(x), notes=notes))
-                    pos += len(x)
-        json.dump(items, open(idx, 'w'))
+    if os.path.exists(idx): return idx
+    pos, items = 0, []
+    with open(out, 'wb') as f:
+        def put(x, sr, name, kind, notes, piece=None):
+            nonlocal pos
+            g = math.gcd(SR, sr); x = resample_poly(x if x.ndim == 1 else x.mean(1), SR // g, sr // g)
+            (x / (np.abs(x).max() + 1e-9) * 32000).astype(np.int16).tofile(f)
+            items.append(dict(name=name, kind=kind, piece=piece, at=pos, n=len(x), notes=[[round(float(v), 4) for v in n[:3]] for n in notes])); pos += len(x)
+        for p in sorted(glob.glob(f'{sets}/guitarset_hex/**/*.parquet', recursive=True)):
+            for b in pq.ParquetFile(p).iter_batches(4, columns=['track_id', 'audio_mono_mic', 'audio_mono_pickup_mix', 'notes']):
+                for t in b.to_pylist():
+                    if gs.split_of(t['track_id']) != 'tune': continue
+                    for which in ('audio_mono_mic', 'audio_mono_pickup_mix'):
+                        put(*sf.read(io.BytesIO(t[which]['bytes'])), t['track_id'], 'guitar', [(n['onset_s'], n['offset_s'], n['midi']) for n in t['notes']])
+        for t in er.urmp(sets):
+            if not t['held']: put(*sf.read(t['wav']), t['name'], 'urmp mix' if t['name'].endswith('mix') else 'urmp', t['notes'], t['name'].rsplit('-', 1)[0])
+        for c in sorted(glob.glob(f'{sets}/musicnet/data/train/*.csv')):
+            x, sr = sf.read(c[:-4] + '.wav'); rows = [l.split(',') for l in open(c).read().splitlines()[1:]]
+            m = min(len(x), 240 * sr); n = [(int(q[0]) / 44100, int(q[1]) / 44100, int(q[3])) for q in rows]
+            put(x[:m], sr, os.path.basename(c)[:-4], 'musicnet', [q for q in n if q[0] < m / sr])
+    json.dump(items, open(idx, 'w'))
     return idx
+
+
+def pack_notes(sets, lib):
+    """TinySOL's single notes (not its fold 4) as more instruments of the library, and real drumming (E-GMD) to play over things."""
+    import glob, io, re
+    import pyarrow.parquet as pq
+    out, idx = f'{lib}/more22k.i16', f'{lib}/more22k.json'
+    if os.path.exists(idx): return
+    fam = dict(Accordion='organ', Violin='strings', Viola='strings', Violoncello='strings', Cello='strings', Contrabass='strings', Flute='flute', Oboe='reed', Bassoon='reed')
+    pos, items = 0, []
+    with open(out, 'wb') as f:
+        for p in sorted(glob.glob(f'{sets}/tinysol/data/*.parquet')):
+            for b in pq.ParquetFile(p).iter_batches(64):
+                for t in b.to_pylist():
+                    m = re.search(r'-([A-G]#?)(\d)-(pp?|m[pf]|ff?)-', os.path.basename(t['path']))
+                    if not m or t['fold'] == 4: continue
+                    x, sr = sf.read(io.BytesIO(t['audio']['bytes'])); x = resample_poly(x if x.ndim == 1 else x.mean(1), 1, sr // SR)
+                    e = np.abs(x); x = x[max(0, int(np.argmax(e > .06 * e.max())) - 100):]; x = x / (np.abs(x).max() + 1e-9); w = int(.2 * SR)
+                    rms = math.sqrt(max(np.mean(x[i:i + w] ** 2) for i in range(0, max(1, len(x) - w), w // 2)))
+                    (x * 32000).astype(np.int16).tofile(f); inst = t['instrument']
+                    items.append(dict(inst='sol ' + inst, family=fam.get(inst, 'brass' if 'Brass' in t['path'] else 'reed'), midi=12 * (int(m[2]) + 1) + 'C C# D D# E F F# G G# A A# B'.split().index(m[1]), at=pos, n=len(x), rms=rms)); pos += len(x)
+        for p in glob.glob(f'{sets}/egmd/**/*.parquet', recursive=True):
+            g = pq.ParquetFile(p); col = next(c for c in g.schema_arrow.names if 'audio' in c or 'wav' in c)
+            for b in g.iter_batches(4, columns=[col]):
+                for t in b.to_pylist():
+                    v = t[col]; x, sr = sf.read(io.BytesIO(v['bytes'] if isinstance(v, dict) else v)); x = x if x.ndim == 1 else x.mean(1); k = math.gcd(SR, sr)
+                    x = resample_poly(x[:40 * sr], SR // k, sr // k)
+                    if len(x) < 7 * SR or np.abs(x).max() < 1e-3: continue
+                    (x / np.abs(x).max() * 32000).astype(np.int16).tofile(f); items.append(dict(inst='', family='drums', midi=0, at=pos, n=len(x), rms=1.)); pos += len(x)
+    json.dump(items, open(idx, 'w'))
 
 
 class Material(torch.utils.data.IterableDataset):
     SECONDS = 6.4
+    SHARES = [.35, .3, .15, .2]                                   # of real playing: guitar, one player after another or mixed anew, ensembles, concerts
     ORGANS = 7                                                    # of about 24 chord parts
 
     def __init__(self, lib, seed, real=0., more_band=0.):       # more_band: of the scenes, turned from chords alone into a band
@@ -78,14 +123,22 @@ class Material(torch.utils.data.IterableDataset):
 
     def setup(self):
         self.x = np.memmap(f'{self.lib}/train22k.i16', np.int16, 'r')
-        self.by, self.fam = {}, {}
-        for c in json.load(open(f'{self.lib}/train22k.json')):
+        self.by, self.fam, self.drums = {}, {}, []
+        cat = json.load(open(f'{self.lib}/train22k.json'))
+        if self.real > 0 and os.path.exists(f'{self.lib}/more22k.json'):
+            more = np.memmap(f'{self.lib}/more22k.i16', np.int16, 'r'); items = json.load(open(f'{self.lib}/more22k.json'))
+            self.drums = [more[c['at']:c['at'] + c['n']] for c in items if c['family'] == 'drums']
+            cat += [dict(c, more=True) for c in items if c['family'] != 'drums']; self.more = more
+        for c in cat:
             self.by.setdefault(c['inst'], []).append(c)
             self.fam.setdefault(c['family'], set()).add(c['inst'])
         self.fam = {k: sorted(v) for k, v in self.fam.items()}
         self.midis = {i: np.array([c['midi'] for c in cs]) for i, cs in self.by.items()}
         if self.real > 0:
-            self.takes = json.load(open(f'{self.lib}/real22k.json'))
+            self.takes, self.kinds, self.pieces = json.load(open(f'{self.lib}/real22k.json')), {}, {}
+            for t in self.takes:
+                self.kinds.setdefault(t['kind'], []).append(t)
+                if t['kind'] == 'urmp': self.pieces.setdefault(t['piece'], []).append(t)
             self.rx = np.memmap(f'{self.lib}/real22k.i16', np.int16, 'r')
 
     def __iter__(self):
@@ -93,14 +146,14 @@ class Material(torch.utils.data.IterableDataset):
         self.setup()
         rng = np.random.default_rng([self.seed, info.id if info else 0])
         while True:
-            x, note, onset, weight = self.played(rng) if rng.random() < self.real else self.scene(rng)
+            x, note, onset, weight, starts = self.played(rng) if rng.random() < self.real else (*self.scene(rng), True)
             k = int(rng.integers(0, 3000))
             for w in range(3):
                 a = k + w * WIN
                 f0 = a / HOP
                 rows = np.round(f0 + np.arange(FRAMES)).astype(int)
                 yield (torch.from_numpy(x[a:a + WIN].astype(np.float32)), torch.from_numpy(note[rows]),
-                       torch.from_numpy(onset[rows]), torch.from_numpy(weight[rows]))
+                       torch.from_numpy(onset[rows]), torch.from_numpy(weight[rows]), torch.tensor(1. if starts else 0.))
 
     # ---- one note
     def recorded(self, rng, inst, midi, dur, bend):
@@ -117,7 +170,7 @@ class Material(torch.utils.data.IterableDataset):
         pos = pos[pos < c['n'] - 2]
         if len(pos) < 200:
             return None
-        src = self.x[c['at']:c['at'] + c['n']]
+        src = (self.more if 'more' in c else self.x)[c['at']:c['at'] + c['n']]
         i = pos.astype(np.int64)
         u = (pos - i).astype(np.float32)
         a0, a1 = src[i].astype(np.float32), src[i + 1].astype(np.float32)
@@ -375,29 +428,34 @@ class Material(torch.utils.data.IterableDataset):
                     s = np.arange(k) / SR
                     b = np.sin(6.283 * np.cumsum(50 + 150 * np.exp(-s * 40)) / SR) * np.exp(-s * 12)
                 mix[a:a + k] += (b / (np.abs(b).max() + 1e-9) * U(.3, 3)).astype(np.float32)
+        mix = self.beat(rng, mix, .12)
         if rng.random() < .3:
             mix = self.room(rng, mix)
         mix += rng.standard_normal(n).astype(np.float32) * 10 ** (U(-75, -38) / 20)
         mix *= 10 ** (U(-30, 0) / 20) / (np.abs(mix).max() + 1e-9)
         return mix, note, onset, weight
 
-    LATE = .017        # s: the annotated starts come this much after the attack (against the onsets of the recorded instruments)
-
     def played(self, rng):
-        """A stretch of a real take, retuned by reading it faster or slower."""
+        """A stretch of real playing, retuned by reading it faster or slower. Of a piece whose players were recorded alone, often a mix of our own."""
         n = int(self.SECONDS * SR)
-        c = self.takes[int(rng.integers(len(self.takes)))]
+        kind = str(rng.choice(['guitar', 'urmp', 'urmp mix', 'musicnet'], p=self.SHARES))
+        group = [self.kinds[kind][int(rng.integers(len(self.kinds[kind])))]]
+        if kind == 'urmp' and rng.random() < .6:
+            whole = self.pieces[group[0]['piece']]; group = [whole[i] for i in rng.permutation(len(whole))[:int(rng.integers(1, len(whole) + 1))]]
         shift = float(rng.uniform(-4, 3)) if rng.random() < .6 else float(rng.normal(0, .1))
         ratio = 2 ** (shift / 12)
         need = int(n * ratio) + 4
-        a = int(rng.integers(0, max(1, c['n'] - need)))
-        src = self.rx[c['at'] + a:c['at'] + min(c['n'], a + need)].astype(np.float32) / 32000
-        x = np.interp(np.arange(n) * ratio, np.arange(len(src)), src, right=0.).astype(np.float32)
-        x = self.effects(rng, x, 'guitar' if rng.random() < .7 else 'played')
+        a = int(rng.integers(0, max(1, min(c['n'] for c in group) - need)))
+        x, notes, late = np.zeros(n, np.float32), [], LATE[kind.split()[0]]
+        for c in group:
+            src = self.rx[c['at'] + a:c['at'] + min(c['n'], a + need)].astype(np.float32) / 32000
+            x += np.interp(np.arange(n) * ratio, np.arange(len(src)), src, right=0.).astype(np.float32) * (10 ** (rng.uniform(-9, 0) / 20) if len(group) > 1 else 1)
+            notes += c['notes']
+        x = self.effects(rng, x, 'guitar' if kind == 'guitar' and rng.random() < .7 else 'played')
         note = np.zeros((int(n / HOP) + 4, 88), np.float32)
         onset, weight = np.zeros_like(note), np.ones_like(note)
-        for on, off, midi in c['notes']:
-            on -= self.LATE
+        for on, off, midi in notes:
+            on -= late or 0.
             on, off = (on * SR - a) / ratio / HOP, (off * SR - a) / ratio / HOP
             k = int(round(midi + shift)) - 21
             if off <= 0 or on >= len(note) or not 0 <= k < 88:
@@ -428,11 +486,19 @@ class Material(torch.utils.data.IterableDataset):
                 if 0 <= k < 88 and j - i >= 2:
                     note[i:j, k] = 1; weight[i:j, k] = 1
                     onset[i:i + 2, k] = 1
+        x = self.beat(rng, x, .15)
         if rng.random() < .3:
             x = self.room(rng, x)
         x = x + rng.standard_normal(n).astype(np.float32) * 10 ** (rng.uniform(-60, -30) / 20)
         x *= 10 ** (rng.uniform(-30, 0) / 20) / (np.abs(x).max() + 1e-9)
-        return x, note, onset, weight
+        return x, note, onset, weight, late is not None
+
+    def beat(self, rng, x, chance):
+        """Real drumming under it: no note of it is one."""
+        if not self.drums or rng.random() > chance: return x
+        d = self.drums[int(rng.integers(len(self.drums)))]; a = int(rng.integers(0, max(1, len(d) - len(x)))); y = d[a:a + len(x)].astype(np.float32) / 32000
+        y = np.pad(y, (0, len(x) - len(y)))
+        return x + y / (np.sqrt(np.mean(y ** 2)) + 1e-6) * (np.sqrt(np.mean(x ** 2)) + 1e-6) * 10 ** (rng.uniform(-15, 3) / 20)
 
     def room(self, rng, x, longest=1.8):
         k = int(rng.uniform(.1, longest) * SR)
@@ -625,7 +691,7 @@ def main():
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--export')
     ap.add_argument('--init', help='go on from this exported model')
-    ap.add_argument('--real', help="GuitarSet's folder")
+    ap.add_argument('--real', help="evaluate_real.py's folder of sets")
     ap.add_argument('--more-band', type=float, default=0.)
     ap.add_argument('--real-share', type=float, default=.4)
     a = ap.parse_args()
@@ -646,7 +712,7 @@ def main():
         return
     pack(a.lib)
     share = a.real_share if a.real else 0.
-    if a.real: pack_real(a.real, a.lib)
+    if a.real: pack_notes(a.real, a.lib); pack_real(a.real, a.lib)
     dev = 'mps' if torch.backends.mps.is_available() else 'cuda' if torch.cuda.is_available() else 'cpu'
     if a.init:
         first = iter(torch.utils.data.DataLoader(Material(a.lib, 555), batch_size=16, num_workers=0))
@@ -669,7 +735,7 @@ def main():
     while True:
         frac = (time.time() - start) / (a.minutes * 60)
         if frac >= 1: break
-        w0 = time.time(); x, y, o, w = [b.to(dev) for b in next(data)]; waits += time.time() - w0
+        w0 = time.time(); x, y, o, w, q = [b.to(dev) for b in next(data)]; waits += time.time() - w0
         lr = a.lr * min(1, (step - step0 + 1) / 500) * (.02 + .98 * .5 * (1 + math.cos(math.pi * frac)))
         for g in opt.param_groups: g['lr'] = lr
         net.train()
@@ -678,7 +744,7 @@ def main():
         n, s = net.notes(h)                    # (half precision overflowed to NaN on MPS)
         ln = F.binary_cross_entropy_with_logits(n, y, reduction='none', pos_weight=torch.tensor(1.3, device=dev))
         lo = F.binary_cross_entropy_with_logits(s, o, reduction='none', pos_weight=torch.tensor(4., device=dev))
-        loss = (ln * w).mean() * 10 + lo.mean() * 10
+        loss = (ln * w).mean() * 10 + (lo * q[:, None, None]).mean() * 10
         opt.zero_grad(); loss.backward()
         norm = float(torch.nn.utils.clip_grad_norm_(net.parameters(), 1.))
         step += 1
@@ -699,7 +765,7 @@ def main():
             net.load_state_dict(ema); net.eval()
             sc = []
             with torch.no_grad():
-                for bx, by, bo, bw in held:
+                for bx, by, bo, bw, _ in held:
                     pn, po = net(bx.to(dev)[:, :, None]); pn, po = torch.sigmoid(pn).cpu(), torch.sigmoid(po).cpu()
                     sc.append([f1(pn, by, bw, t) for t in (.4, .5, .6)] + [f1(po, bo, torch.ones_like(bw), .5)])
             net.load_state_dict(keep)
