@@ -1,5 +1,6 @@
 #include "PolyChords.h"
 
+#include "PolyBassModel.h"
 #include "PolyChordModel.h"
 #include "PolyEngine.h"
 
@@ -371,14 +372,79 @@ void scoreChords(const Stretch& stretch, bool whole, double* out)
         }
 }
 
+/** The bass track under a stretch: how much of it each pitch class is, where the stretch starts and after that (each sums to 1, or 0: silent). */
+struct BassUnder
+{
+    std::array<double, 12> first{}, later{};
+    double beats = 0.0; // how many slices the later part counts as
+};
+
+std::array<double, 12> bassShares(const Slices& line, size_t slice)
+{
+    std::array<double, 12> pc{};
+    if (slice >= line.size())
+        return pc;
+    double sum = 0.0;
+    for (const auto& n : line[slice])
+    {
+        const double v = n.own >= static_cast<int>(slice) ? n.struck : 0.5 * n.held;
+        pc[static_cast<size_t>(n.pc)] += v;
+        sum += v;
+    }
+    if (sum > 0.0)
+        for (auto& v : pc)
+            v /= sum;
+    return pc;
+}
+
+BassUnder bassUnder(const Slices& line, size_t from, size_t to)
+{
+    BassUnder out;
+    out.first = bassShares(line, from);
+    for (size_t s = from + 1; s < to; ++s)
+    {
+        const auto pc = bassShares(line, s);
+        double sum = 0.0;
+        for (size_t i = 0; i < 12; ++i)
+        {
+            out.later[i] += pc[i];
+            sum += pc[i];
+        }
+        out.beats += sum > 0.0 ? 1.0 : 0.0;
+    }
+    if (out.beats > 0.0)
+        for (auto& v : out.later)
+            v /= out.beats;
+    return out;
+}
+
+/** Adds what the bass track says for each chord (template * 12 + root), `weight` times. */
+void addBass(const std::array<double, 12>& pc, const float (&says)[6], double weight, double* out)
+{
+    std::array<size_t, 12> sounding{};
+    size_t count = 0;
+    for (size_t i = 0; i < 12; ++i)
+        if (pc[i] > 0.0)
+            sounding[count++] = i;
+    if (count == 0)
+        return;
+    for (const auto& t : templates())
+        for (int root = 0; root < 12; ++root, ++out)
+            for (size_t k = 0; k < count; ++k)
+                *out += weight * pc[sounding[k]]
+                    * static_cast<double>(says[static_cast<size_t>(t.role[static_cast<size_t>((static_cast<int>(sounding[k]) - root + 12) % 12)])]);
+}
+
 /** The chord a whole stretch plays; `margin`: how much worse the best chord on another root, or with another third, explains it. */
-Chord nameStretch(const Stretch& stretch, double* margin = nullptr, double* fit = nullptr)
+Chord nameStretch(const Stretch& stretch, const BassUnder& under, double* margin = nullptr, double* fit = nullptr)
 {
     Chord chord;
     if (stretch.bass < 0)
         return chord;
     std::vector<double> score(templates().size() * 12);
     scoreChords(stretch, true, score.data());
+    addBass(under.first, bassModel::kFirst, bassModel::kWhole, score.data());
+    addBass(under.later, bassModel::kLater, bassModel::kWhole * std::min(under.beats, bassModel::kMost), score.data());
     const auto best = static_cast<size_t>(std::max_element(score.begin(), score.end()) - score.begin());
     chord.root = static_cast<int>(best % 12);
     chord.intervals = templates()[best / 12].quality->intervals;
@@ -522,7 +588,8 @@ double correlation(const std::array<double, 12>& x, const std::array<double, 12>
 
 // ---------------------------------------------------------------------------
 
-std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const ChordOptions& options)
+std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const ChordOptions& options,
+                                    const std::vector<ChordNote>& bassLine)
 {
     double first = std::numeric_limits<double>::max(), last = std::numeric_limits<double>::lowest();
     for (const auto& n : notes)
@@ -539,6 +606,7 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const C
     const auto slices = share(notes, edges);
     if (slices.empty())
         return {};
+    const auto bass = bassLine.empty() ? Slices{} : share(bassLine, edges);
 
     // What a silent slice is, relative to the take's busier slices.
     std::vector<double> totals;
@@ -567,7 +635,7 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const C
         const long long beat = firstBeat + static_cast<long long>(t) * beatsPerSlice;
         return cost + options.changeCost * (beat % 2 != 0 ? chordModel::kOff : beat % 4 != 0 ? chordModel::kHalf : 0.0);
     };
-    std::vector<double> score(numStates, 0.0), all(T * numStates);
+    std::vector<double> score(numStates, 0.0), all(T * numStates), starting(numStates, 0.0);
     std::vector<std::uint16_t> back(T * numStates, 0);
     for (size_t t = 0; t < T; ++t)
     {
@@ -588,6 +656,7 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const C
                     e = std::min(e, 0.0);
                 emission[none] = kNoneSingle * chordModel::kCost;
             }
+            addBass(bassShares(bass, t), bassModel::kLater, bassModel::kBeat, emission.data());
         }
         std::copy(emission.begin(), emission.end(), all.begin() + static_cast<std::ptrdiff_t>(t * numStates));
     }
@@ -609,11 +678,20 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const C
             e /= with;
         const auto top = static_cast<size_t>(std::max_element(score.begin(), score.end()) - score.begin());
         const double change = score[top] - (t > 0 ? changeCost(t) : 0.0);
+        // Where a chord starts, the bass says more: it is nearly always on the root there.
+        std::fill(starting.begin(), starting.end(), 0.0);
+        if (!bass.empty() && totalOf(slices[t]) > silent)
+        {
+            const auto pc = bassShares(bass, t);
+            addBass(pc, bassModel::kFirst, bassModel::kBeat, starting.data());
+            addBass(pc, bassModel::kLater, -bassModel::kBeat, starting.data());
+        }
         for (size_t k = 0; k < numStates; ++k)
         {
-            const bool stay = score[k] >= change;
+            const double start = change + starting[k];
+            const bool stay = score[k] >= start;
             back[t * numStates + k] = static_cast<std::uint16_t>(stay ? k : top);
-            score[k] = (stay ? score[k] : change) + emission[k];
+            score[k] = (stay ? score[k] : start) + emission[k];
         }
     }
     std::vector<size_t> path(T);
@@ -635,13 +713,13 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const C
         if (path[t] != none)
         {
             Run run{t, u, {}};
-            run.chord = nameStretch(readStretch(slices, t, u), &run.margin, &run.fit);
+            run.chord = nameStretch(readStretch(slices, t, u), bassUnder(bass, t, u), &run.margin, &run.fit);
             if (!runs.empty() && runs.back().to == t && runs.back().chord.root == run.chord.root
                 && runs.back().chord.intervals == run.chord.intervals)
             {
                 // the same chord twice is one chord
                 run.from = runs.back().from;
-                run.chord = nameStretch(readStretch(slices, run.from, u), &run.margin, &run.fit);
+                run.chord = nameStretch(readStretch(slices, run.from, u), bassUnder(bass, run.from, u), &run.margin, &run.fit);
                 runs.pop_back();
             }
             if (!run.chord.isNone())
@@ -684,7 +762,8 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const C
     return spans;
 }
 
-std::vector<ChordSpan> chordsOver(const std::vector<ChordNote>& notes, const std::vector<double>& boundaries)
+std::vector<ChordSpan> chordsOver(const std::vector<ChordNote>& notes, const std::vector<double>& boundaries,
+                                  const std::vector<ChordNote>& bassLine)
 {
     std::vector<double> edges;
     for (double b : boundaries)
@@ -693,6 +772,7 @@ std::vector<ChordSpan> chordsOver(const std::vector<ChordNote>& notes, const std
     if (edges.size() < 2)
         return {};
     const auto slices = share(notes, edges);
+    const auto bass = bassLine.empty() ? Slices{} : share(bassLine, edges);
     const bool flats = keyPrefersFlats(notes);
 
     // Silence by level (a share is a mean over its slice, so the spans can be of any length).
@@ -713,7 +793,7 @@ std::vector<ChordSpan> chordsOver(const std::vector<ChordNote>& notes, const std
         const auto stretch = readStretch(slices, s, s + 1);
         if (totalOf(slices[s]) > kSilentShare * typical && stretch.present >= 2)
         {
-            span.chord = nameStretch(stretch, &span.margin, &span.fit);
+            span.chord = nameStretch(stretch, bassUnder(bass, s, s + 1), &span.margin, &span.fit);
             span.unsure = span.fit + kDoubtMargin * span.margin < kDoubtBelow;
             span.name = chordName(span.chord, flats);
         }
