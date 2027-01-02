@@ -8,13 +8,14 @@ singer really went (the median pitch says which) and set beside the F take: the 
 Read over the notes both share the pitch of: the outline of the voice (third-octave bands of its harmonics, level taken out), the breath between the harmonics and the
 steadiness measures of vocal_quality.py. 'real' is the singer's other real take, 'moved' PitchNet's: |moved - real| is the error; the yardstick is how much two vowel
 takes of one singer at the same pitch (loud and soft left apart) differ."""
-import os, subprocess, sys
+import os, subprocess, sys, warnings
 import numpy as np, soundfile as sf
 from multiprocessing import Pool
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vocal_compare as c, vocal_quality as v
 
 
+warnings.filterwarnings('ignore', 'Mean of empty slice')
 ENGINE = sys.argv[sys.argv.index('--engine') + 1] if '--engine' in sys.argv else 'psola'
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')          # (the models are read from here)
 
@@ -62,7 +63,8 @@ def one(j):
 if __name__ == '__main__':
     wavs, take, folder = sys.argv[1:4]; n = int(sys.argv[sys.argv.index('--take') + 1]) if '--take' in sys.argv else 0; os.makedirs(folder, exist_ok=True)
     fs = sorted(f for f in os.listdir(wavs) if '_c_' in f and os.path.exists(os.path.join(wavs, f.replace('_c_', '_f_', 1)))); fs = fs[::max(1, len(fs) // n)] if n else fs
-    with Pool(18) as p: R = p.map(one, [(os.path.join(wavs, f), os.path.join(wavs, f.replace('_c_', '_f_', 1)), take, folder) for f in fs], 1)
+    two = [(os.path.join(wavs, f), os.path.join(wavs, f.replace('_c_', '_f_', 1)), take, folder) for f in fs]                       # both ways: C to F, and F to C
+    with Pool(18) as p: R = p.map(one, two + [(b, a, t, d) for a, b, t, d in two], 1)
     good = [r for r in R if isinstance(r, dict)]; print(len(fs), 'pairs,', len(good), 'read; left out:', [r for r in R if r and not isinstance(r, dict)][:6])
     size = lambda z: float(np.sqrt(np.nanmean(np.square(z))))
     for lab, pick in (('up', lambda r: r['st'] > 0), ('down', lambda r: r['st'] < 0)):
