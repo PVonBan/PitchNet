@@ -159,6 +159,9 @@ struct Params
     // move: 0 it moves with them, 1 it stays put. Half measured nearest to the same instruments really played at the new
     // pitch; all of it was chosen by ear on real guitars and basses. With only a few notes to read it from, less is held.
     float bodyHold = 1.0f;
+    // A moved note's partials stand further apart (up) or closer (down); breath, bow and room between them do not thin out or
+    // pile up with that in a real note. 1: they stay as dense as recorded; 0: they move as the partials do.
+    float breathHold = 1.0f;
     double wholeSplitHz = 1000.0;      // below the quietest gap near here, partials are read with the long window: close voicings
     float stretchAttackSeconds = 0.08f; // a stretched note's first part keeps its speed
     float cutFadeSeconds = 0.15f;      // a shortened note fades out over this long before its new end

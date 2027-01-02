@@ -261,7 +261,7 @@ double quietPlace(const std::vector<std::pair<double, double>>& sum, double abou
 
 /** One window length, for source partials below (`high` false) or above each piece's split. Adds to `out` (which starts at `from`). */
 void moveBand(const std::vector<std::vector<float>>& x, int from, int to, const std::vector<int>& cuts, const std::vector<double>& splits,
-              bool high, double ratio, double rate, int N, const std::function<float(double)>& tone, const std::vector<float>& levels, std::vector<std::vector<float>>& out, const std::atomic<bool>* cancel)
+              bool high, double ratio, double rate, int N, const std::function<float(double)>& tone, const std::vector<float>& levels, float breathHold, std::vector<std::vector<float>>& out, const std::atomic<bool>* cancel)
 {
     const int H = N / 8, K = N / 2 + 1;
     const size_t numCh = x.size();
@@ -277,6 +277,7 @@ void moveBand(const std::vector<std::vector<float>>& x, int from, int to, const 
     std::vector<std::vector<Complex>> spec(numCh, std::vector<Complex>(static_cast<size_t>(K))), last(spec);
     std::vector<Complex> moved(static_cast<size_t>(K));
     std::vector<float> power(static_cast<size_t>(K));
+    const float denser = static_cast<float>(std::pow(ratio, 0.5 * breathHold));   // what lies between the partials (Params::breathHold)
     std::vector<float> body(static_cast<size_t>(K), 1.0f);               // each source bin's gain
     for (int k = 1; tone && k < K; ++k)
         body[static_cast<size_t>(k)] = tone(k * rate / N);
@@ -390,6 +391,21 @@ void moveBand(const std::vector<std::vector<float>>& x, int from, int to, const 
                 q.turn = was != nullptr && std::fabs(was->bin - q.bin) <= 3.0f ? was->turn + turnPerBin * q.bin * (centre - runningAt)
                                                                                : turnPerBin * q.bin * centre;
             }
+            // what stands out from its neighbourhood is a partial and keeps its level, the rest is breath
+            std::vector<float> keep(peaks.size(), 1.0f);
+            if (denser != 1.0f)
+                for (size_t i = 0; i < peaks.size(); ++i)
+                {
+                    const int reach = std::max(N / 128, static_cast<int>(0.15f * peaks[i].bin));
+                    float nearby[41];
+                    int n = 0;
+                    for (int q = -20; q <= 20; ++q)
+                        if (const int k = static_cast<int>(std::lround(peaks[i].bin)) + q * reach / 20; k > 0 && k < K)
+                            nearby[n++] = power[static_cast<size_t>(k)];
+                    std::nth_element(nearby, nearby + n / 2, nearby + n);
+                    const float over = 10.0f * std::log10((peaks[i].power + 1e-30f) / (nearby[n / 2] + 1e-30f));
+                    keep[i] = std::pow(denser, std::clamp((22.0f - over) / 8.0f, 0.0f, 1.0f));
+                }
             for (size_t c = 0; c < numCh; ++c)
             {
                 std::fill(moved.begin(), moved.end(), Complex{});
@@ -399,7 +415,7 @@ void moveBand(const std::vector<std::vector<float>>& x, int from, int to, const 
                     const int hi = std::min(kHigh, i + 1 == peaks.size() ? K : (static_cast<int>(std::lround(peaks[i].bin)) + static_cast<int>(std::lround(peaks[i + 1].bin))) / 2 + 1);
                     const double by = (ratio - 1.0) * peaks[i].bin;
                     const int shift = static_cast<int>(std::lround(by));
-                    const float gain = carrierGain(static_cast<float>(by - shift));
+                    const float gain = keep[i] * carrierGain(static_cast<float>(by - shift));
                     const Complex turn(gain * static_cast<float>(std::cos(peaks[i].turn)), gain * static_cast<float>(std::sin(peaks[i].turn)));
                     for (int k = lo; k < hi; ++k)
                         if (k + shift > 0 && k + shift < K - 1)
@@ -460,9 +476,9 @@ std::vector<std::vector<float>> shiftWhole(const std::vector<std::vector<float>>
     auto low = out;
     parallelFor(2, [&](int band) {
         if (band == 0)
-            moveBand(channels, from, to, cuts, splits, false, ratio, p.sampleRate, p.fftSize, tone, levels, low, cancel);
+            moveBand(channels, from, to, cuts, splits, false, ratio, p.sampleRate, p.fftSize, tone, levels, p.breathHold, low, cancel);
         else
-            moveBand(channels, from, to, cuts, splits, true, ratio, p.sampleRate, p.fftSize / 2, tone, levels, out, cancel);
+            moveBand(channels, from, to, cuts, splits, true, ratio, p.sampleRate, p.fftSize / 2, tone, levels, p.breathHold, out, cancel);
     });
     for (size_t c = 0; c < out.size(); ++c)
         for (size_t i = 0; i < out[c].size(); ++i)

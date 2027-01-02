@@ -11,6 +11,7 @@
 //     --no-second-look                   the detector's notes without the second look (PolySecondLook.cpp)
 //     --notes-only                       find the notes, no sound model (quick; for scoring)
 //     --hold SHARE                        Params::bodyHold
+//     --breath SHARE                      Params::breathHold
 //     --formant NOTE:SEMITONES            NoteEdit::formant
 //     --whole NOTES,HZ,RUN                Params::wholeNotes, wholeSplitHz and wholeRun
 //     --candidates                       also list rejected candidates
@@ -132,7 +133,7 @@ int main(int argc, char** argv)
     std::string sharesPath, stemsPath, stemNotes, sharesOut;
     int soloIndex = -1;
     bool notesOnly = false;
-    float tail = -1.0f, hold = -1.0f;
+    float tail = -1.0f, hold = -1.0f, breath = -1.0f;
     int whole = -1, wholeRun = 6;
     double wholeSplit = 0.0;
     bool noSecondLook = false;
@@ -217,6 +218,7 @@ int main(int argc, char** argv)
             }
             edits[index].pitchCurve = std::move(curve);
         }
+        else if (a == "--breath") breath = static_cast<float>(std::atof(next().c_str()));
         else if (a == "--hold") hold = static_cast<float>(std::atof(next().c_str()));
         else if (a == "--edit" || a == "--move" || a == "--stretch" || a == "--formant")
         {
@@ -271,6 +273,7 @@ int main(int argc, char** argv)
     params.secondLook = !noSecondLook;
     if (decode[0] >= 0.0f) { params.decodeOn = decode[0]; params.decodeKeep = decode[1]; params.decodeOnset = decode[2]; }
     if (hold >= 0.0f) params.bodyHold = hold;
+    if (breath >= 0.0f) params.breathHold = breath;
     if (whole >= 0) { params.wholeNotes = whole; params.wholeSplitHz = wholeSplit; params.wholeRun = wholeRun; }
     if (tail >= 0.0f) params.tailSeconds = tail;
     params.exportFeatures = !dumpFeatures.empty();

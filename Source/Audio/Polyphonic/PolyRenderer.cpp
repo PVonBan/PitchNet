@@ -1537,6 +1537,10 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
             {
                 std::vector<int> bandShift(static_cast<size_t>(K), 0);
                 std::vector<Complex> bandRot(static_cast<size_t>(K), Complex(1.0f, 0.0f));
+                // Between partials moved apart the bands leave gaps; they are filled with the sound beside them, and bands
+                // that now overlap end where they meet: breath and bow stay as dense as they were (Params::breathHold).
+                struct Filler { int from, to, shift; Complex rot; };
+                std::vector<Filler> fillers;
                 const int maskLo = nm.partials.front().frame;
                 const auto [bq, eq] = partialsAt(nm, std::clamp(s, maskLo, st.maskHi));
                 for (size_t q = bq; (st.shifts || st.tone) && q < eq; ++q)
@@ -1562,10 +1566,35 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
                     Complex rot = std::polar(1.0f, static_cast<float>(phase)) * binShiftSign(shift);
                     if (st.tone)
                         rot *= st.toneLevel * detail::bodyGain(A.body, pm.freqHz, semis, p.bodyHold, ed.formant);
-                    for (int k = std::max(1, static_cast<int>(std::ceil(edgeLo))); k <= std::min(K - 2, static_cast<int>(std::floor(edgeHi))); ++k)
+                    const int lo = std::max(1, static_cast<int>(std::ceil(edgeLo))), hi = std::min(K - 2, static_cast<int>(std::floor(edgeHi)));
+                    const double r = std::pow(2.0, semis / 12.0);
+                    const bool dense = p.breathHold > 0.0f && st.shifts && r != 1.0;
+                    // where the moved band ends: half way between the moved partials
+                    const int outLo = static_cast<int>(std::ceil(edgeLo * r)), outHi = static_cast<int>(std::floor(edgeHi * r));
+                    for (int k = lo; k <= hi; ++k)
                     {
+                        const bool within = !dense || r > 1.0 || (k + shift >= outLo && k + shift <= outHi);
                         bandShift[static_cast<size_t>(k)] = shift;
-                        bandRot[static_cast<size_t>(k)] = rot;
+                        bandRot[static_cast<size_t>(k)] = within ? rot : Complex{};
+                    }
+                    if (dense && r > 1.0)
+                    {
+                        // the outer half of the band, moved on by whole bins: its phase turns with them from frame to frame
+                        const int core = static_cast<int>(std::lround(kc));
+                        auto fill = [&](int from, int to, int further, int& left) {
+                            const double turn = std::remainder(2.0 * kPi * further * static_cast<double>(H) * s / N, 2.0 * kPi);
+                            const int n = std::min(to - from + 1, left);
+                            if (n > 0)
+                                fillers.push_back({ further > 0 ? from : to - n + 1, further > 0 ? from + n - 1 : to, shift + further,
+                                                    p.breathHold * rot * std::polar(1.0f, static_cast<float>(turn)) * binShiftSign(further) });
+                            left -= n;
+                        };
+                        const int up = core + (hi - core + 1) / 2 + 1, down = core - (core - lo + 1) / 2 - 1;
+                        int above = outHi - (hi + shift), below = (lo + shift) - outLo;
+                        for (int j = 1; above > 0 && up <= hi && j < 8; ++j)
+                            fill(up, hi, j * (hi - up + 1), above);
+                        for (int j = 1; below > 0 && down >= lo && j < 8; ++j)
+                            fill(lo, down, -j * (down - lo + 1), below);
                     }
                 }
                 for (int c = 0; c < numCh; ++c)
@@ -1580,6 +1609,10 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
                             continue;
                         y[static_cast<size_t>(kk)] += st.gain * cutGain * part[static_cast<size_t>(k)] * bandRot[static_cast<size_t>(k)] * fracDelay(st.delta, kk);
                     }
+                    for (const auto& q : fillers)
+                        for (int k = q.from; k <= q.to; ++k)
+                            if (const int kk = k + q.shift; kk > 0 && kk < K - 1)
+                                y[static_cast<size_t>(kk)] += st.gain * cutGain * part[static_cast<size_t>(k)] * q.rot * fracDelay(st.delta, kk);
                 }
             }
         }
