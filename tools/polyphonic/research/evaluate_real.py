@@ -22,7 +22,7 @@ midi = lambda f: 69 + 12 * np.log2(np.asarray(f, float) / 440)
 
 
 def urmp(root):
-    for d in sorted(p for p in Path(root, 'urmp').iterdir() if re.match(r'\d\d_', p.name)):
+    for d in sorted(p for p in Path(root, 'urmp').iterdir() if re.match(r'\d\d_', p.name) and len(list(p.glob('AuSep*.wav'))) == len(list(p.glob('Notes_*.txt'))) > 0 and list(p.glob('AuMix*.wav'))):
         held, every = int(d.name[:2]) % 3 == 0, []
         for f in sorted(d.glob('Notes_*.txt')):
             k, inst = re.match(r'Notes_(\d)_([a-z]+)_', f.name).groups()
