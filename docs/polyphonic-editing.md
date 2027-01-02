@@ -463,6 +463,18 @@ day: four hearings of the take (shifted, retuned) averaged, +0.4 in F1 for four 
 the second look); 150 more minutes of training with more bands (strums +0.3, stacked fourths -1.1); taking the notes out of the
 recording and listening to the rest (215 more notes on 40 takes, 33 of them real).
 
+**Strokes on a note that already rings: tried 2027-01-02, left as it was** (`research/restrikes.py`, `research/whose_error.py`). They are half of
+what is still wrong with strums. If each such place were decided rightly, the strums held back would go from F1 86.6 to 92.4. A tree model that
+weighs each place by the detector's evidence and by what the recording does there (how far the note's own partials rise, whether the other
+ringing notes' do) gets 87.0 at best, by giving up real strokes (found 87.1 -> 85.9 %, right 86.2 -> 88.2 %), and a band playing together loses 0.1
+to 0.3; the detector's evidence alone does as well, so the recording adds nothing the network hasn't heard.
+
+Part of it may not be the detector's. Where it and GuitarSet start the same note 50 to 150 ms apart, the partials rise more at the detector's
+start in 67 % of the cases and at the annotated one in 19 %. Of the strokes only the detector reports on a ringing note, 44 % come with a rise of
+over 3 dB, against 73 % where both agree and 6 % at random places inside a note; of those only annotated, 29 %, against 65 %. (Random places
+are no strict measure: in a strum the neighbours' partials rise too.) GuitarSet's recordings of each string by itself would settle it,
+and give cleaner starts to train on.
+
 **Chord names, since 2027-01-01** (`PolyChords.cpp`; the numbers in `PolyChordModel.h` are made by `research/fit_chords.py`). Each pitch
 class has two weights in a beat: as struck there, and as ringing on from before. How likely each is for a root, a third, a fifth, a
 seventh, an extension or a note outside the chord was measured on the same tuning takes and on random chords. The best chain of chords is
