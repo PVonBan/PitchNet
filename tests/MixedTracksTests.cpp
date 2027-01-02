@@ -155,7 +155,9 @@ static void together(bool chordsActive)
     r.drag(r.at(true, 0.5, 64), {});
     CHECK((lit(64) && !lit(48) && !lit(74) && !lit(76)) || tell(__LINE__));
     r.drag(r.at(false, v, 74), {});
-    CHECK((lit(74) && !lit(64) && !lit(76)) || tell(__LINE__));
+    CHECK((lit(74) == chordsActive && !lit(64) && !lit(76)) || tell(__LINE__)); // (the active vocal track's own click picks nothing, as ever)
+    if (!chordsActive)
+        r.drag(r.at(false, v, 74), {}, shift);
 
     // one of each (Shift): dragging either moves both
     r.drag(r.at(true, 0.5, 64), {}, shift);
