@@ -46,7 +46,7 @@ def main():
     drums = kit_of(a.kit, a.which)
     assert all(drums.values()), {k: len(v) for k, v in drums.items()}
     seen = {}
-    tot = dict(tp=0, truth=0, det=0, quiet=0, quiet_tp=0); err = []; miss = {}
+    tot = dict(tp=0, truth=0, det=0, quiet=0, quiet_tp=0); err = []; miss = {}; false = {}; stood = []; stand = []
     for i in range(a.count):
         rng = np.random.default_rng([7, i]); bpm = rng.uniform(70, 180); s16 = 15 / bpm; T = 10.; x = np.zeros(int((T + 1) * FS)); ev = []
         ride = rng.random() < .3; sixteen = rng.random() < .35 and bpm < 120; swing = rng.random() < .25; kicks = rng.random(16) < .28; kicks[0] = True; hats = ['closed', 'closed', 'half', 'ride'][3 if ride else rng.integers(3)]; ghosts = rng.random(16) < rng.uniform(0, .4)
@@ -84,15 +84,18 @@ def main():
         if a.keep: sf.write(f'{a.keep}/groove{i}.wav', x, FS)
         with tempfile.NamedTemporaryFile() as h:
             x.astype('<f4').tofile(h.name); out = subprocess.run([a.cli, h.name], capture_output=True, text=True, check=True).stdout.split('\n')
-        det = [int(l.split()[0]) for l in out if l and float(l.split()[1]) >= a.least]; used = set()
+        rows = [l.split() for l in out if l and float(l.split()[1]) >= a.least]; det = [int(q[0]) for q in rows]; hit = [float(q[1]) for q in rows]; used = set()
         for at, p, d, h in hits:
             q = p < loud * .1; tot['truth'] += h; tot['quiet'] += q and h; c = [j for j in range(len(det)) if j not in used and abs(det[j] - at) < .025 * FS]
             if c: j = min(c, key=lambda j: abs(det[j] - at)); used.add(j); tot['tp'] += h; tot['det'] -= not h; tot['quiet_tp'] += q and h; err.append((det[j] - at) / FS * 1000)
             elif h: miss[d] = miss.get(d, 0) + 1
         tot['det'] += len(det)
+        for j in set(range(len(det))) - used:
+            last = [h for h in hits if h[0] <= det[j] + .025 * FS]; w = (last[-1][2].split('+')[0], int(min(200, (det[j] - last[-1][0]) / FS * 1000) // 25) * 25) if last else ('none', 0); false[w] = false.get(w, 0) + 1; stood.append(hit[j])
+        stand += [hit[j] for j in used]
     e = np.array(err); r, p = tot['tp'] / tot['truth'], tot['tp'] / max(1, tot['det'])
     print(f"hits {tot['truth']}  found {r:.3f}  right {p:.3f}  F1 {2 * r * p / (r + p):.3f}  quiet ones {tot['quiet_tp']}/{tot['quiet']}  time off: median {np.median(e):+.2f} ms, 95 % within {np.percentile(np.abs(e), 95):.1f} ms")
-    if a.misses: print(sorted(miss.items(), key=lambda z: -z[1])[:14])
+    if a.misses: print(sorted(miss.items(), key=lambda z: -z[1])[:14]); print('false, by the drum before and how long after it (ms):', sorted(false.items(), key=lambda z: -z[1])[:16]); print('strength: real', np.round(np.percentile(stand, [5, 10, 25, 50]), 2), 'false', np.round(np.percentile(stood, [50, 75, 90, 95]), 2))
 
 
 if __name__ == '__main__': main()
