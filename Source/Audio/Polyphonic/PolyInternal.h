@@ -198,6 +198,10 @@ void joinDoubled(const Context& ctx, std::vector<Candidate>& notes);
 /** The notes evidence with onsets (NoteEvidence::onset) says are there, and in `unsure` what it only half believes. */
 std::vector<Candidate> decodeNotes(const Context& ctx, const NoteEvidence& evidence, std::vector<Candidate>& unsure);
 
+// ---- PolySecondLook.cpp ----
+/** Weighs every note and candidate again among the others: `sure` keeps the real ones, `unsure` the rest (candidates may move up). */
+void secondLookAt(const Context& ctx, const NoteEvidence& evidence, std::vector<Candidate>& sure, std::vector<Candidate>& unsure);
+
 // ---- PolyPurifier.cpp ----
 void scoreCandidates(const Context& ctx, std::vector<Candidate>& cands, const NoteEvidence* evidence,
                      std::vector<CandidateFeatures>* exportTo = nullptr);

@@ -126,9 +126,11 @@ struct Params
 
     // ---- notes read from evidence with onsets (DetectionMode::Learned) ----
     float decodeOn = 0.75f;            // a key sounds once its evidence reaches this,
-    float decodeKeep = 0.4f;           // for as long as it stays above this
+    float decodeKeep = 0.3f;           // for as long as it stays above this
     float decodeOnset = 0.55f;         // onset evidence that starts a note, or a new stroke of one
     float decodeUnsure = 0.25f;        // kept as a candidate from here
+    bool secondLook = true;            // weigh the notes and candidates again among each other (PolySecondLook.cpp):
+    float secondLookBar = 0.3f;        // real from this chance up
     float decodeMinSeconds = 0.06f;
     float tailSeconds = 3.0f;          // how long a note may ring on after the evidence has let go of it
 
