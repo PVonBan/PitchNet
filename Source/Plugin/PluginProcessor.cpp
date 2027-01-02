@@ -4089,30 +4089,36 @@ void PitchNetAudioProcessor::publishAraNotes(
   std::vector<pitchnet::ara::PublishedNote> notes;
   // A polyphonic take keeps its notes in the engine's analysis (the Project's
   // own note list is empty then). Publish those, moved by their edits.
-  if (project->isPolyphonic()) {
-    if (const auto take = project->getPolyphonicTake()) {
-      const auto &analysis = *take->analysis;
-      const auto &edits = project->getPolyphonicEdits();
-      for (size_t index = 0; index < analysis.notes.size(); ++index) {
-        const auto &note = analysis.notes[index];
-        if (!note.active || note.endFrame < note.startFrame)
+  // Off the canvas the take is set aside: its notes are then the saved ones,
+  // and the project by itself looks like one without any.
+  const auto pending = project->getPendingPolyphonicRestore();
+  if (project->isPolyphonic() || pending != nullptr) {
+    const auto take = project->getPolyphonicTake();
+    const auto *analysis = take != nullptr ? take->analysis.get() : nullptr;
+    if (analysis == nullptr && pending == nullptr)
+      return; // not read yet: what the host has stays
+    const auto &played = analysis != nullptr ? analysis->notes : pending->notes;
+    const auto seconds = [&](int frame) {
+      return analysis != nullptr
+                 ? analysis->frameToSeconds(frame)
+                 : static_cast<double>(frame) * pending->params.hop / pending->params.sampleRate;
+    };
+    const auto &edits = project->getPolyphonicEdits();
+    for (size_t index = 0; index < played.size(); ++index) {
+      const auto &note = played[index];
+      if (!note.active || note.endFrame < note.startFrame)
+        continue;
+      double offsetSec = 0.0;
+      float semitones = 0.0f;
+      if (const auto it = edits.find(static_cast<int>(index)); it != edits.end()) {
+        if (it->second.mute)
           continue;
-        double offsetSec = 0.0;
-        float semitones = 0.0f;
-        if (const auto it = edits.find(static_cast<int>(index)); it != edits.end()) {
-          if (it->second.mute)
-            continue;
-          semitones = it->second.semitones;
-          offsetSec = it->second.timeOffsetSeconds;
-        }
-        const double start =
-            analysis.frameToSeconds(note.startFrame) + offsetSec;
-        const double end =
-            analysis.frameToSeconds(note.endFrame + 1) + offsetSec;
-        notes.push_back({start, end,
-                         static_cast<double>(note.medianMidi() + semitones),
-                         0.8f});
+        semitones = it->second.semitones;
+        offsetSec = it->second.timeOffsetSeconds;
       }
+      notes.push_back({seconds(note.startFrame) + offsetSec,
+                       seconds(note.endFrame + 1) + offsetSec,
+                       static_cast<double>(note.medianMidi() + semitones), 0.8f});
     }
     if (!modification.setPublishedNotes(std::move(notes)))
       return;

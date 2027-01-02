@@ -759,7 +759,9 @@ private:
   /** A clip of single notes (a voice), there to be edited. */
   static bool isLine(const TrackPitchMacroTarget& target)
   {
-    return target.project != nullptr && !target.project->isPolyphonic() && (!target.isValid || target.isValid());
+    // (a chord take set aside while off the canvas: no take yet, but one to come)
+    return target.project != nullptr && !target.project->isPolyphonic() && target.project->getPendingPolyphonicRestore() == nullptr &&
+           (!target.isValid || target.isValid());
   }
   /** The parts of an edit: one undo step, or joined to the one being made. */
   void commitParts(std::vector<TracksAction::Part> parts, const juce::String& name);
