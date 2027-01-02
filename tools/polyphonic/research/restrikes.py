@@ -3,7 +3,7 @@ added there. For each place where a note that sounds may have been struck again 
 what the recording itself says is weighed beside the network's evidence: how much the note's own partials rise, and whether the others that ring do too.
   python restrikes.py --data D --work W --cli CLI --model M --corpus HARD[,HARD2] [--header PolyRestrikeModel.h]
 CLI: polyphonic_cli as it is (with the second look). Judged on the players left out, and on each instrument by a model that never heard it."""
-import argparse, json, subprocess
+import argparse, json, pickle, subprocess
 from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
 from pathlib import Path
 import numpy as np, mir_eval, soundfile as sf
@@ -93,7 +93,7 @@ def rebuilt(notes, C, keep):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     for v in ('data', 'cli', 'model', 'work', 'corpus'): ap.add_argument('--' + v, required=True)
-    ap.add_argument('--jobs', type=int, default=20); ap.add_argument('--header'); a = ap.parse_args()
+    ap.add_argument('--jobs', type=int, default=20); ap.add_argument('--again', action='store_true', help='the places and what is heard there, anew'); ap.add_argument('--why', action='store_true'); ap.add_argument('--header'); a = ap.parse_args()
     W = Path(a.work, 'restrikes'); W.mkdir(exist_ok=True); L = Path(a.work, 'look')
     takes = [(n, gs.audio(a.data, n, 'mic'), np.array(gs.annotations(a.data, n)[0])[:, :3], gs.split_of(n), n.split('_')[-1]) for n in gs.takes(a.data)]; INSTS = {}
     for f in [f for c in a.corpus.split(',') for f in sorted(Path(c).glob('*.npz'))]:
@@ -109,7 +109,11 @@ if __name__ == '__main__':
         n = sorted((q['start'] * h, (q['end'] + 1) * h, 69 + 12 * np.log2(np.median(q['f0']) / 440), np.sqrt(max(q['energy'], 0) / (q['end'] - q['start'] + 1)) or 1e-6) for q in d['notes'] if q['f0'] and q['active'])
         b = np.fromfile(e, np.float32); k = int(np.fromfile(e, np.int32, 1)[0]); return n, (b[1:1 + k], b[1 + k:1 + 89 * k].reshape(k, 88), b[1 + 89 * k:1 + 177 * k].reshape(k, 88))
     with ThreadPoolExecutor(a.jobs) as pool: data = list(pool.map(read, takes))
-    with ProcessPoolExecutor(a.jobs) as pool: D = list(pool.map(places, [(t[0], t[1], t[2], *d) for t, d in zip(takes, data)], chunksize=4))
+    kept = W / 'places.pkl'
+    if kept.exists() and not a.again: D = pickle.load(open(kept, 'rb'))
+    else:
+        with ProcessPoolExecutor(a.jobs) as pool: D = list(pool.map(places, [(t[0], t[1], t[2], *d) for t, d in zip(takes, data)], chunksize=4))
+        pickle.dump(D, open(kept, 'wb'))
     Y = [labels(t[2], d[0], c) for t, d, (c, _) in zip(takes, data, D)]
     tune = [i for i, t in enumerate(takes) if t[3] == 'tune']; mix = [i for i, t in enumerate(takes) if t[3] == 'mix']; held = [i for i, t in enumerate(takes) if t[3] not in ('tune', 'mix')]
     for what, rows in (('tune', tune), ('mix', mix)):
@@ -144,5 +148,33 @@ if __name__ == '__main__':
         P.update({i: np.mean(q, 0) for i, q in Q.items()})
         for bar in (.35, .4, .45, .5, .55): print(f'{name}, bar {bar}: tune', judge(tune, P, bar), '| unheard', judge(mix, P, bar), *(('| held', judge(held, P, bar)) if show else ()), flush=True)
         return m, P
+    if a.why:
+        # the strokes reported that nobody annotated: what was annotated around them?
+        import collections
+        P = {}
+        for w in sorted({who(i) for i in tune}):
+            f, _ = fit([i for i in tune if who(i) != w] + mix); P.update({i: f(D[i][1]) for i in tune if who(i) == w})
+        for what, want in (('false strokes', 0), ('right strokes', 1)):
+            n, rows = collections.Counter(), []
+            for i in tune:
+                if takes[i][4] != 'comp': continue
+                r = takes[i][2]
+                for (q, s, cut, prev), x, y, p in zip(D[i][0], D[i][1], Y[i], P[i]):
+                    if not cut or y != want: continue
+                    m = data[i][0][q][2]; near = r[np.abs(r[:, 0] - s) < .05]; same = r[np.abs(r[:, 2] - m) < .6]
+                    n['all'] += 1
+                    n['chance over .9'] += p > .9; n['chance over .7'] += p > .7
+                    n['two or more others annotated as struck then'] += len(near) >= 2
+                    over = same[(same[:, 0] < s) & (same[:, 1] > s + .03)]; n['its note annotated as sounding on'] += len(over) > 0
+                    n['nothing of that pitch annotated there'] += not len(same[(same[:, 0] < s + .1) & (same[:, 1] > s - .1)])
+                    d = np.abs(same[:, 0] - s).min() if len(same) else 9
+                    n['a start of that pitch 50 to 150 ms away'] += .05 < d < .15
+                    n['a start of that pitch within 50 ms, taken by another note'] += d <= .05
+                    n['rises over 3 dB'] += x[6] > 3; n['under 1 dB'] += x[6] < 1
+                    n['two or more others struck then and rises over 3 dB'] += len(near) >= 2 and x[6] > 3
+                    n['a neighbour a semitone off annotated as struck then'] += any(abs(abs(v - m) - 1) < .4 for v in near[:, 2])
+                    rows.append((x[1], x[6], x[15]))
+            print(what, n['all']); [print(f'   {100 * v / n["all"]:5.1f} %  {k}') for k, v in n.items() if k != 'all']; print('   medians: onset, rise, seconds since it started', np.round(np.median(rows, 0), 2))
+        raise SystemExit
     study('with the recording')
     study("the network's evidence only", [6, 7, 8, 9, 10, 11, 19])
