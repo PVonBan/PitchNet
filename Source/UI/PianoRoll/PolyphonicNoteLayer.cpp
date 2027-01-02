@@ -293,12 +293,21 @@ PolyphonicNoteLayer::drawnNotes() const
 {
   std::vector<std::pair<int, const NoteShape *>> out;
   out.reserve(shapes.size());
+  const auto inSong = [this](int key, const NoteShape &shape) {
+    if (windows.empty() || builtFor == nullptr)
+      return true;
+    const auto edit = editOf(key);
+    const auto &note = builtFor->notes[static_cast<size_t>(shape.note)];
+    const juce::Range<double> played(playedAt(key, edit, note.startFrame), playedAt(key, edit, note.endFrame + 1.0));
+    return std::any_of(windows.begin(), windows.end(), [&](const auto &w) { return w.intersects(played); });
+  };
   for (const auto &shape : shapes)
-    out.emplace_back(shape.note, &shape);
+    if (inSong(shape.note, shape))
+      out.emplace_back(shape.note, &shape);
   // The copies (pasted notes) after the notes: drawn on top, picked first.
   const auto &edits = currentEdits();
   for (auto it = edits.begin(); it != edits.end() && polyphonic::isCopyKey(it->first); ++it)
-    if (const auto *shape = shapeFor(it->first))
+    if (const auto *shape = shapeFor(it->first); shape != nullptr && inSong(it->first, *shape))
       out.emplace_back(it->first, shape);
   return out;
 }
@@ -502,6 +511,11 @@ void PolyphonicNoteLayer::draw(juce::Graphics &g, int componentWidth)
         g.strokePath(body, juce::PathStrokeType(kSelectedOutlineWidth,
                                                 juce::PathStrokeType::curved,
                                                 juce::PathStrokeType::rounded));
+      }
+      if (isSelected) // (a ticked track's)
+      {
+        g.setColour(juce::Colours::white.withAlpha(kSelectedOutlineAlpha));
+        g.strokePath(body, juce::PathStrokeType(kSelectedOutlineWidth + 0.5f));
       }
       continue;
     }
@@ -1034,6 +1048,17 @@ bool PolyphonicNoteLayer::mouseDoubleClick(float worldX, float worldY)
   commit("Snap Note Pitch");
   working.clear();
   return true;
+}
+
+float PolyphonicNoteLayer::getDraggedSemitones() const
+{
+  if (drag != Drag::notes || pressedNote == -1)
+    return 0.0f;
+  const auto of = [this](const Edits &edits) {
+    const auto it = edits.find(pressedNote);
+    return it != edits.end() ? it->second.semitones : 0.0f;
+  };
+  return of(working) - of(before);
 }
 
 std::vector<int> PolyphonicNoteLayer::getDraggedNotes() const
