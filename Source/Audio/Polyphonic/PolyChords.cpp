@@ -453,8 +453,8 @@ double bassTrust(const Slices& line, const std::vector<std::pair<size_t, int>>& 
     return std::clamp(agreed / bassModel::kFull, 0.0, 1.0);
 }
 
-/** Adds what the bass track says for each chord (template * 12 + root), `weight` times. */
-void addBass(const std::array<double, 12>& pc, const float (&says)[6], double weight, double* out)
+/** Adds what the bass track says for each chord (template * 12 + root), `weight` times: of its root only, its other tones are the take's to tell. */
+void addBass(const std::array<double, 12>& pc, const float (&says)[3], double weight, double* out)
 {
     std::array<size_t, 12> sounding{};
     size_t count = 0;
@@ -463,11 +463,16 @@ void addBass(const std::array<double, 12>& pc, const float (&says)[6], double we
             sounding[count++] = i;
     if (count == 0)
         return;
-    for (const auto& t : templates())
-        for (int root = 0; root < 12; ++root, ++out)
-            for (size_t k = 0; k < count; ++k)
-                *out += weight * pc[sounding[k]]
-                    * static_cast<double>(says[static_cast<size_t>(t.role[static_cast<size_t>((static_cast<int>(sounding[k]) - root + 12) % 12)])]);
+    std::array<double, 12> byRoot{};
+    for (int root = 0; root < 12; ++root)
+        for (size_t k = 0; k < count; ++k)
+        {
+            const int over = (static_cast<int>(sounding[k]) - root + 12) % 12;
+            byRoot[static_cast<size_t>(root)] += weight * pc[sounding[k]] * static_cast<double>(says[over == 0 ? 0 : over == 7 ? 1 : 2]);
+        }
+    for (size_t t = 0; t < templates().size(); ++t)
+        for (const double v : byRoot)
+            *out++ += v;
 }
 
 /** The chord a whole stretch plays; `margin`: how much worse the best chord on another root, or with another third, explains it. */

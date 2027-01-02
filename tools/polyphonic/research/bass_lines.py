@@ -18,8 +18,6 @@ from pathlib import Path
 import numpy as np
 
 import evaluate_guitarset as gs
-from fit_chords import roles
-
 KINDS = {'maj': [0, 4, 7], 'maj7': [0, 4, 7, 11], '6': [0, 4, 7, 9], '7': [0, 4, 7, 10], 'm': [0, 3, 7], 'm7': [0, 3, 7, 10], 'm6': [0, 3, 7, 9], 'mj7': [0, 3, 7, 11],
          'm7b5': [0, 3, 6, 10], 'o': [0, 3, 6], 'o7': [0, 3, 6, 9], '+': [0, 4, 8], '+7': [0, 4, 8, 10], 'sus': [0, 5, 7], 'sus7': [0, 5, 7, 10]}
 
@@ -65,28 +63,23 @@ def jazz(db, odd):
 
 
 def table(chords):
-    """Log chances per role against any note: on a chord's first beat, on the others."""
-    got, any_, n = np.zeros((2, 6)), np.zeros((2, 6)), [0, 0]
-    for tones, line in chords:
-        r = roles(tones)
+    """Log chances of the root, the fifth and any other note against any note at all: on a chord's first beat, on the others."""
+    got = np.zeros((2, 3))
+    for _, line in chords:
         for i, x in enumerate(line):
             if x is not None:
-                k = int(i > 0)
-                got[k, r[x]] += 1
-                any_[k] += np.bincount(r, minlength=6) / 12
-                n[k] += 1
-    # (extensions are not in this set's chords: as the seventh)
-    got[:, 4], any_[:, 4] = got[:, 3], any_[:, 3]
-    return np.log((got + 5) / (any_ + 5)), got / np.array(n)[:, None]
+                got[int(i > 0), {0: 0, 7: 1}.get(x, 2)] += 1
+    share = got / got.sum(1, keepdims=True)
+    return np.log(share / (np.array([1, 1, 10]) / 12)), share
 
 
 def learn(a):
     t, share = table(jazz(a.jazz, 0))
     f = lambda v: ', '.join(f'{x:.3f}f' for x in v)
-    print('share of beats on root, third, fifth, seventh, (seventh), outside\n  first', np.round(share[0], 3), '\n  other', np.round(share[1], 3))
+    print('share of beats on root, fifth, any other\n  first', np.round(share[0], 3), '\n  other', np.round(share[1], 3))
     s = Path(a.out).read_text()
-    s = re.sub(r'kFirst\[6\] = \{.*\}', f'kFirst[6] = {{{f(t[0])}}}', s)
-    s = re.sub(r'kLater\[6\] = \{.*\}', f'kLater[6] = {{{f(t[1])}}}', s)
+    s = re.sub(r'kFirst\[3\] = \{.*\}', f'kFirst[3] = {{{f(t[0])}}}', s)
+    s = re.sub(r'kLater\[3\] = \{.*\}', f'kLater[3] = {{{f(t[1])}}}', s)
     Path(a.out).write_text(s)
     print(s)
 
@@ -145,16 +138,17 @@ def score(a):
     out = Path(a.work, 'bass')
     out.mkdir(exist_ok=True)
     for kind in ('jazz', 'song', 'pedal', 'wrong'):
-        for i, n in enumerate(comp):
+        for i, (n, d) in enumerate((n, d) for d in range(a.draws) for n in comp):
             rng = np.random.default_rng([11, i])
             sheet = [(s, e, gs.parse(v)) for s, e, v in info[n][1][0]]
-            (out / f'{n}-{kind}.txt').write_text(''.join('%.5f %.5f %.1f %.4f\n' % x for x in made(rng, kind, sheet, *gs.grid(info[n][2]), bank)))
+            (out / f'{n}-{kind}{d}.txt').write_text(''.join('%.5f %.5f %.1f %.4f\n' % x for x in made(rng, kind, sheet, *gs.grid(info[n][2]), bank)))
     for free in (False, True) if a.more else (False,):
         base = {}
         for kind in (None, 'jazz', 'song', 'pedal', 'wrong'):
-            jobs = [(notes / (n + '.txt'), *((0, 0) if free else gs.grid(info[n][2])), *([out / f'{n}-{kind}.txt'] if kind else [])) for n in comp]
+            each = [(n, d) for d in range(a.draws if kind else 1) for n in comp]
+            jobs = [(notes / (n + '.txt'), *((0, 0) if free else gs.grid(info[n][2])), *([out / f'{n}-{kind}{d}.txt'] if kind else [])) for n, d in each]
             sums = collections.defaultdict(collections.Counter)
-            for n, est in zip(comp, gs.track(a, jobs)):
+            for (n, _), est in zip(each, gs.track(a, jobs)):
                 ref = [(s, e, gs.parse(v)) for s, e, v in info[n][1][1]]
                 got = gs.score_chords(ref, est)
                 for g in ('tune' if gs.split_of(n) == 'tune' else 'held',) + ((('style ' + re.match(r'\d\d_([A-Za-z]+)', n)[1]),) if a.more and gs.split_of(n) != 'tune' else ()):
@@ -176,6 +170,7 @@ if __name__ == '__main__':
     p.add_argument('--suffix', default='')
     p.add_argument('--tracker')
     p.add_argument('--more', action='store_true', help='by style, and without a beat grid')
+    p.add_argument('--draws', type=int, default=4, help='lines made up per take')
     p.add_argument('--jobs', type=int, default=20)
     a = p.parse_args()
     (learn if a.what == 'learn' else score)(a)
