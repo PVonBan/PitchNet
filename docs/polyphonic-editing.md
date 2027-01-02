@@ -469,13 +469,17 @@ seventh, an extension or a note outside the chord was measured on the same tunin
 found beat by beat, then each stretch is read again as a whole. By the time the chords last, on the takes held back, against the chords
 really played (C6 and Am7 are the same notes and both right; the reader before matched templates by cosine):
 
-| | before | now | and with the second look |
-|---|---|---|---|
-| root | 80.5 % | 85.7 % | 86.9 % |
-| major / minor | 76.2 % | 87.4 % | 89.3 % |
-| full name | 61.3 % | 70.6 % | 72.3 % |
-| bass | 68.8 % | 78.9 % | 80.2 % |
-| chord changes within 0.25 s, F1 | 65.3 % | 78.8 % | 79.5 % |
+| | before | 2027-01-01 | with the second look | and repeats (01-02) |
+|---|---|---|---|---|
+| root | 80.5 % | 85.7 % | 86.9 % | 87.2 % |
+| major / minor | 76.2 % | 87.4 % | 89.3 % | 90.0 % |
+| full name | 61.3 % | 70.6 % | 72.3 % | 72.4 % |
+| bass | 68.8 % | 78.9 % | 80.2 % | 81.0 % |
+| chord changes within 0.25 s, F1 | 65.3 % | 78.8 % | 79.5 % | 82.2 % |
+
+**Repeats** (`repeats` in `PolyChords.cpp`): with a beat grid, each beat is also looked for elsewhere in the take, whole bars away, two or more;
+up to two places that sound alike are read with it (the mean of their evidence). It finds roots and changes; the name is read from the
+place's own notes. GuitarSet's takes play their progression twice or more; random chords that never repeat read as before.
 
 With every note known the full name comes to 74 %: the annotation names every note in passing. Without a tempo: root 80 %, major / minor
 87 %. From random known notes (`research/chord_names.cpp`): common chords 98 %, under a melody 94 % (85 % before), inversions 87 % (83 %),
