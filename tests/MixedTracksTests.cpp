@@ -131,64 +131,66 @@ struct Rig
 static void together(bool chordsActive)
 {
     Rig r(chordsActive);
+    const auto tell = [&](int line) { std::cerr << "line " << line << " chords active " << chordsActive << ": lit"; for (int k : r.roll.selectedKeys()) std::cerr << " " << k;
+        std::cerr << "; chords"; for (int i = 0; i < 4; ++i) std::cerr << " " << r.chord(i) << "@" << r.place(i); std::cerr << "; sung " << r.sung(0) << " " << r.sung(1) << "; undo " << r.history.canUndo() << "\n"; return false; };
     const float h = r.roll.getPixelsPerSemitone();
     const double v = framesToSeconds(30);                             // inside the first vocal note
     const int shift = juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::shiftModifier;
     const auto lit = [&](int key) { return r.roll.selectedKeys().count(key) == 1; };
 
-    CHECK(r.roll.onlyChordTracks());       // no lead and part tools without a second vocal track
+    CHECK((r.roll.onlyChordTracks()) || tell(__LINE__));       // no lead and part tools without a second vocal track
     // Select All and the keys: both, one undo, each rendered
     if (chordsActive) r.roll.selectAllPolyphonicNotes();
     else { r.voice.selectAllNotes(); r.roll.selectAllTogether(); }
-    CHECK(lit(48) && lit(74) && lit(76));
-    CHECK(r.roll.keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
-    CHECK(r.chord(0) == 1.0f && r.chord(3) == 1.0f && r.sung(0) == 75.0f && r.sung(1) == 77.0f);
-    CHECK(r.chordRenders == 1 && r.voiceRenders == 1);
+    CHECK((lit(48) && lit(74) && lit(76)) || tell(__LINE__));
+    CHECK((r.roll.keyPressed(juce::KeyPress(juce::KeyPress::upKey))) || tell(__LINE__));
+    CHECK((r.chord(0) == 1.0f && r.chord(3) == 1.0f && r.sung(0) == 75.0f && r.sung(1) == 77.0f) || tell(__LINE__));
+    CHECK((r.chordRenders == 1 && r.voiceRenders == 1) || tell(__LINE__));
     r.back();
     r.history.redo();
-    CHECK(r.chord(0) == 1.0f && r.sung(1) == 77.0f);
+    CHECK((r.chord(0) == 1.0f && r.sung(1) == 77.0f) || tell(__LINE__));
     r.back();
 
     // a click takes one note, of either kind, and lets go of all others
     r.drag(r.at(true, 0.5, 64), {});
-    CHECK(lit(64) && !lit(48) && !lit(74) && !lit(76));
+    CHECK((lit(64) && !lit(48) && !lit(74) && !lit(76)) || tell(__LINE__));
     r.drag(r.at(false, v, 74), {});
-    CHECK(lit(74) && !lit(64) && !lit(76));
+    CHECK((lit(74) && !lit(64) && !lit(76)) || tell(__LINE__));
 
     // one of each (Shift): dragging either moves both
     r.drag(r.at(true, 0.5, 64), {}, shift);
-    CHECK(lit(74) && lit(64));
+    CHECK((lit(74) && lit(64)) || tell(__LINE__));
     r.drag(r.at(true, 0.5, 64), {0, -2 * h});
-    CHECK(r.chord(2) == 2.0f && r.sung(0) == 76.0f && r.sung(1) == 76.0f && r.chord(1) == 0.0f);
+    CHECK((r.chord(2) == 2.0f && r.sung(0) == 76.0f && r.sung(1) == 76.0f && r.chord(1) == 0.0f) || tell(__LINE__));
     r.back();
     r.drag(r.at(false, v, 74), {0, 3 * h});
-    CHECK(r.chord(2) == -3.0f && r.sung(0) == 71.0f && r.sung(1) == 76.0f && r.chord(1) == 0.0f);
+    CHECK((r.chord(2) == -3.0f && r.sung(0) == 71.0f && r.sung(1) == 76.0f && r.chord(1) == 0.0f) || tell(__LINE__));
     r.back();
 
     // a note outside the selection is moved alone
     r.drag(r.at(true, 0.5, 60), {0, -h});
-    CHECK(r.chord(1) == 1.0f && r.chord(2) == 0.0f && r.sung(0) == 74.0f);
+    CHECK((r.chord(1) == 1.0f && r.chord(2) == 0.0f && r.sung(0) == 74.0f) || tell(__LINE__));
     r.back();
     r.drag(r.at(false, framesToSeconds(90), 76), {0, -h});
-    CHECK(r.sung(1) == 77.0f && r.chord(1) == 0.0f && r.sung(0) == 74.0f);
+    CHECK((r.sung(1) == 77.0f && r.chord(1) == 0.0f && r.sung(0) == 74.0f) || tell(__LINE__));
     r.back();
 
     // a box takes what it covers, of both
     const auto from = r.at(chordsActive, 0.02, 82), to = juce::Point<float>(r.at(chordsActive, 2.6, 82).x, r.at(true, 0, 62).y);
     r.drag(from, to - from);
-    CHECK(lit(64) && lit(67) && !lit(60) && !lit(48) && lit(74) && lit(76));
-    CHECK(r.clean());
+    CHECK((lit(64) && lit(67) && !lit(60) && !lit(48) && lit(74) && lit(76)) || tell(__LINE__));
+    CHECK((r.clean()) || tell(__LINE__));
 
     // leveling: what is picked, in both; cancelled, nothing
     r.roll.previewLeveling(100, 100);
     r.roll.finishLeveling(false, 100, 100);
-    CHECK(r.clean() && !r.history.canUndo());
+    CHECK((r.clean() && !r.history.canUndo()) || tell(__LINE__));
     r.chords.setPolyphonicEdits({{2, [] { polyphonic::NoteEdit e; e.gainDb = 6.0f; return e; }()}});
     r.roll.previewLeveling(100, 100);
     r.roll.finishLeveling(true, 100, 100);
-    CHECK(r.voice.getNotes()[0].getVolumeDb() > 1.0f && r.chords.getPolyphonicEdits().at(2).gainDb < 5.0f);
+    CHECK((r.voice.getNotes()[0].getVolumeDb() > 1.0f && r.chords.getPolyphonicEdits().at(2).gainDb < 5.0f) || tell(__LINE__));
     r.history.undo();
-    CHECK(r.voice.getNotes()[0].getVolumeDb() == 0.0f && r.chords.getPolyphonicEdits().at(2).gainDb == 6.0f && !r.history.canUndo());
+    CHECK((r.voice.getNotes()[0].getVolumeDb() == 0.0f && r.chords.getPolyphonicEdits().at(2).gainDb == 6.0f && !r.history.canUndo()) || tell(__LINE__));
     r.chords.setPolyphonicEdits({});
 
     // the grid: both, one undo
@@ -198,9 +200,9 @@ static void together(bool chordsActive)
     const int start = r.voice.getNotes()[1].getStartFrame(); // (the first can't go earlier: its clip starts there)
     r.roll.previewTimeQuantize(100, grid);
     r.roll.finishTimeQuantize(true, 100, grid);
-    CHECK(std::abs(r.place(2)) < 0.02 && r.voice.getNotes()[1].getStartFrame() != start);
+    CHECK((std::abs(r.place(2)) < 0.02 && r.voice.getNotes()[1].getStartFrame() != start) || tell(__LINE__));
     r.history.undo();
-    CHECK(std::abs(r.place(2) - 0.06) < 1e-6 && r.voice.getNotes()[1].getStartFrame() == start && !r.history.canUndo());
+    CHECK((std::abs(r.place(2) - 0.06) < 1e-6 && r.voice.getNotes()[1].getStartFrame() == start && !r.history.canUndo()) || tell(__LINE__));
     r.chords.setPolyphonicEdits({});
     if (const auto folder = juce::SystemStats::getEnvironmentVariable("PICTURE", ""); folder.isNotEmpty())
     {
