@@ -11,7 +11,7 @@ from sklearn.ensemble import HistGradientBoostingClassifier
 import evaluate_guitarset as gs
 ap = argparse.ArgumentParser()
 for x in ('data', 'cli', 'model', 'work', 'decode', 'corpus'): ap.add_argument('--' + x, required=True)
-ap.add_argument('--jobs', type=int, default=10); ap.add_argument('--header'); ap.add_argument('--bar', type=float, default=.35); ap.add_argument('--cli-args', default=''); a = ap.parse_args()
+ap.add_argument('--jobs', type=int, default=10); ap.add_argument('--header'); ap.add_argument('--bar', type=float, default=.35); ap.add_argument('--cli-args', default=''); ap.add_argument('--sets', help="evaluate_real.py's folder: real ensembles and orchestral notes too"); a = ap.parse_args()
 W = Path(a.work, 'look'); W.mkdir(exist_ok=True); tag = Path(a.model).stem + '-' + a.decode.replace(',', '_')
 run = lambda c: subprocess.run(list(map(str, c)), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 hz = lambda m: 440 * 2 ** ((np.asarray(m) - 69) / 12)
@@ -21,6 +21,11 @@ for c, f in [(c, f) for c in a.corpus.split(',') for f in sorted(Path(c).glob('*
     m = json.load(open(str(f)[:-4] + '.json')); name = Path(c).name + '-' + f.stem; w = W / (name + '.wav'); INSTS[name] = set(m['insts'])
     if not w.exists(): sf.write(w, np.load(f)['mix'], 44100, subtype='FLOAT')
     takes.append((name, w, np.array([(n['onset'], n['offset'], n['midi']) for n in m['notes']]), 'mix', 'band' if m['kind'] == 'band' else 'hard'))
+TOL = {}
+if a.sets:
+    import evaluate_real as er
+    for t in list(er.urmp(a.sets)) + list(er.tinysol(a.sets, Path(a.work, 'real'))):
+        takes.append((t['set'] + '-' + t['name'], t['wav'], t['notes'], 'real held' if t['held'] else 'real', {'urmp': 'solo' if t['group'].startswith('solo') else 'ensemble', 'tinysol': 'notes'}[t['set']]))
 
 def read(t):
     e, j = W / f'{t[0]}-{tag}.ev', W / f'{t[0]}-{tag}.json'
@@ -68,29 +73,28 @@ def judge(rows, P, bar):
         t, n = takes[i], data[i][0]; keep = n[:, 4] > 0 if P is None else P[i] > bar
         s = gs.score_notes([tuple(x) for x in t[2]], [tuple(x[:3]) for x in n[keep]]); out[t[4]] = out.get(t[4], 0) + np.array(s)
     return '  '.join(f'{k} {100 * v[0] / v[1]:.1f}/{100 * v[0] / v[2]:.1f} F1 {200 * v[0] / (v[1] + v[2]):.1f}' for k, v in sorted(out.items()))
-tune = [i for i, t in enumerate(takes) if t[3] == 'tune']; mix = [i for i, t in enumerate(takes) if t[3] == 'mix']; held = [i for i, t in enumerate(takes) if t[3] in ('player', 'both')]; song = [i for i, t in enumerate(takes) if t[3] == 'song']
+tune = [i for i, t in enumerate(takes) if t[3] == 'tune']; mix = [i for i, t in enumerate(takes) if t[3] == 'mix']; real = [i for i, t in enumerate(takes) if t[3] == 'real']; rest = [i for i, t in enumerate(takes) if t[3] == 'real held']; held = [i for i, t in enumerate(takes) if t[3] in ('player', 'both')]; song = [i for i, t in enumerate(takes) if t[3] == 'song']
 who = lambda i: takes[i][0][:2]; insts = sorted(set().union(*INSTS.values())); groups = [insts[g::6] for g in range(6)]
-print('as it is:', judge(tune, None, 0)); print('   players left out', judge(held, None, 0), '; songs left out', judge(song, None, 0)); print('   mixtures', judge(mix, None, 0))
+print('as it is:', judge(tune, None, 0)); print('   players left out', judge(held, None, 0), '; songs left out', judge(song, None, 0)); print('   mixtures', judge(mix, None, 0)); print('   orchestra held back', judge(rest, None, 0))
 def study(name, leave=()):
     P, Q = {}, {}
     for w in sorted({who(i) for i in tune}):
-        f, _ = fit([i for i in tune if who(i) != w] + mix, leave)
+        f, _ = fit([i for i in tune if who(i) != w] + mix + real, leave)
         for i in tune: 
             if who(i) == w: P[i] = f(D[i][0])
-    f, m = fit(tune + mix, leave)
-    for i in held + song: P[i] = f(D[i][0])
+    f, m = fit(tune + mix + real, leave)
+    for i in held + song + rest: P[i] = f(D[i][0])
     for g in groups:                # each mixture by a model that heard none of its group's instruments; the mean over its groups
-        f, _ = fit(tune + [i for i in mix if not INSTS[takes[i][0]] & set(g)], leave)
+        f, _ = fit(tune + real + [i for i in mix if not INSTS[takes[i][0]] & set(g)], leave)
         for i in mix:
             if INSTS[takes[i][0]] & set(g): Q.setdefault(i, []).append(f(D[i][0]))
     P.update({i: np.mean(q, 0) for i, q in Q.items()})
-    for bar in (.3, .35, .4): print(f'{name}, bar {bar}:', judge(tune, P, bar)); print('   players left out', judge(held, P, bar), '; songs left out', judge(song, P, bar)); print('   instruments unheard', judge(mix, P, bar))
+    for bar in (.25, .3, .35, .4, .45): print(f'{name}, bar {bar}:', judge(tune, P, bar)); print('   players left out', judge(held, P, bar), '; songs left out', judge(song, P, bar)); print('   instruments unheard', judge(mix, P, bar)); print('   orchestra held back', judge(rest, P, bar))
     return m, P
 m, P = study('second look')
 for x in insts:
     r = [i for i in mix if INSTS[takes[i][0]] == {x}]
     if r: print('  ', x, judge(r, None, 0), '->', judge(r, P, a.bar))
-study('only the evidence', range(8, 19))
 if a.header:
     nodes, starts = [], []
     for (tree,) in m._predictors:
