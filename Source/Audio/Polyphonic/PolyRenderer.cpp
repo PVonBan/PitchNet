@@ -1017,7 +1017,13 @@ std::vector<std::vector<float>> synthesize(const Analysis& A, const std::vector<
             s.env = noteEnvelope(A.masks[static_cast<size_t>(ni)], p.sampleRate);
         s.tone = !A.body.empty() && !ed.preserveFormants && ((s.shifts && p.bodyHold > 0.0f) || ed.formant != 0.0f);
         if (s.tone)
-            s.toneLevel = detail::bodyLevel(A.body, ed.semitones, p.bodyHold, ed.formant);
+        {
+            // by the note's own partials: one figure for the take left single notes of a line up to 4 dB quieter
+            std::vector<std::pair<double, double>> own;
+            for (const auto& q : A.masks[static_cast<size_t>(ni)].partials)
+                own.emplace_back(q.freqHz, static_cast<double>(q.amplitude) * q.amplitude);
+            s.toneLevel = detail::bodyLevel(A.body, ed.semitones, p.bodyHold, ed.formant, own);
+        }
         if (s.shifts)
             s.soft = softAttack(channels, A, ni);
         const double offset = ed.timeOffsetSeconds * p.sampleRate;
