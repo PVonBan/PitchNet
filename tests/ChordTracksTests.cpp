@@ -150,12 +150,12 @@ int main()
     history.undo();
     CHECK(clean(one) && clean(two) && !history.canUndo());
     // sideways: both go by the same time, one undo
-    drag(at(0.5, 64), {0.25f * roll.getPixelsPerSecond(), 0});
+    drag(at(0.5, 64), {0.5f * roll.getPixelsPerSecond(), 0}); // (Drag Snap is on: half a second is on the grid)
     const auto moved = [](const Project& p, int note) {
         const auto it = p.getPolyphonicEdits().find(note);
         return it != p.getPolyphonicEdits().end() ? it->second.timeOffsetSeconds : 0.0;
     };
-    CHECK(std::abs(moved(one, 2) - 0.25) < 0.01 && std::abs(moved(two, 2) - moved(one, 2)) < 1e-6);
+    CHECK(std::abs(moved(one, 2) - 0.5) < 0.01 && std::abs(moved(two, 2) - moved(one, 2)) < 1e-6);
     CHECK(up(one, 2) == 0.0f && up(two, 2) == 0.0f && moved(one, 1) == 0.0 && moved(two, 1) == 0.0);
     history.undo();
     CHECK(clean(one) && clean(two) && !history.canUndo());

@@ -518,7 +518,10 @@ over the whole take: `Analysis::body`) stays in place while the notes move (`Par
 instruments played at the new pitch, half of it was nearest (23 of 25 better than none; a lowered electric guitar 1.8 -> 1.0 dB
 off); in a listening test on real acoustic, electric and bass tracks 3 and 5 semitones down, all of it was preferred to
 none, half and three quarters. A take of one or two notes doesn't show its body: where most of the range from 100 Hz to 3 kHz
-lies empty, a broad curve takes its place. `NoteEdit::formant` moves the tone by itself.
+lies empty, a broad curve takes its place. `NoteEdit::formant` moves the tone by itself. Holding the tone changes how loud a note comes out, by
+its own partials, so each note (each stroke, where a chord moves whole) is set back to the level it had (`bodyLevel`, since 2027-01-02). One figure for
+the take had left strokes of 24 GuitarSet takes off by 1.5 / 1.0 / 1.1 / 3.8 dB at -12 / -5 / +3 / +12 st (median), and the worst tenth at +12 by 7.4; now 0.3 / 0.2 /
+0.2 / 0.3 and 0.9 (`research/level_kept.py`).
 
 **Every stroke keeps its punch.** Moving a spectrum in pieces tears an attack, which has all of them at once: its first milliseconds
 came out soft and late. Two things put that right in chords and lines moved whole. Strokes are now found by `findHits`, the soft

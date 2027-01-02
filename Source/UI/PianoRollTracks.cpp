@@ -151,9 +151,15 @@ void PianoRollComponent::commitTrackEdits(std::vector<TrackNoteEdit> edits, cons
         if (safe->onPitchEdited) safe->onPitchEdited();
         if (safe->onPitchEditFinished) safe->onPitchEditFinished();
       }
-      else if (target.onChanged)
-        target.onChanged(true);
-      safe->repaint();
+      else
+      {
+        if (target.onChanged)
+          target.onChanged(true);
+        if (safe)
+          safe->refreshJoinedNotes(); // (drawn from copies: an undone move showed until the next refresh)
+      }
+      if (safe)
+        safe->repaint();
     }});
   }
   commitParts(std::move(parts), name);
