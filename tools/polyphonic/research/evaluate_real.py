@@ -95,6 +95,8 @@ def score(t, e):
     r = t['notes']; got = collections.Counter(played=len(r), reported=len(e))
     k = mir_eval.transcription.match_notes(r[:, :2], hz(r[:, 2]), e[:, :2], hz(e[:, 2]), onset_tolerance=t['tol'], offset_ratio=None) if len(e) else []
     got['right'] = len(k); R, E = {i for i, _ in k}, {j for _, j in k}
+    for i, x in enumerate(r):
+        o = int(x[2] // 6) * 6; got[f'there {o}'] += 1; got[f'hit {o}'] += i in R
     got['found anywhere'] = len(mir_eval.transcription.match_notes(r[:, :2], hz(r[:, 2]), e[:, :2], hz(e[:, 2]), onset_tolerance=.3, offset_ratio=None)) if len(e) else 0
     for j in set(range(len(e))) - E:
         x = e[j]; over = r[(r[:, 0] < x[1]) & (r[:, 1] > x[0])]; iv = np.round(np.abs(over[:, 2] - x[2]))
@@ -105,7 +107,7 @@ def score(t, e):
 if __name__ == '__main__':
     p = argparse.ArgumentParser()
     for v in ('sets', 'work', 'cli', 'model', 'tag'): p.add_argument('--' + v, required=True)
-    p.add_argument('--compare'); p.add_argument('--only', default='urmp,tinysol,musicnet'); p.add_argument('--held', action='store_true', help='the recordings held back too'); p.add_argument('--cli-args', default=''); p.add_argument('--jobs', type=int, default=20)
+    p.add_argument('--compare'); p.add_argument('--where', action='store_true'); p.add_argument('--only', default='urmp,tinysol,musicnet'); p.add_argument('--held', action='store_true', help='the recordings held back too'); p.add_argument('--cli-args', default=''); p.add_argument('--jobs', type=int, default=20)
     a = p.parse_args(); takes = [t for t in load(a) if a.held or not t['held']]
     with ThreadPoolExecutor(a.jobs) as pool: found = list(pool.map(lambda t: detect(a, t), takes))
     sums = collections.defaultdict(collections.Counter)
@@ -117,4 +119,7 @@ if __name__ == '__main__':
     for g, c in sorted(sums.items()):
         P, R = c['right'] / max(1, c['reported']), c['right'] / c['played']; F = 2 * c['right'] / (c['played'] + c['reported']); res[g] = dict(P=P, R=R, F=F)
         print(f"{g:30s} {c['played']:6d}  {100 * R:5.1f}  {100 * P:5.1f}  {100 * F:5.1f}" + (f" ({100 * (F - old[g]['F']):+.1f})" if g in old else '') + f"   {100 * c['found anywhere'] / c['played']:5.1f} | " + '; '.join(f'{k[7:]} {100 * v / max(1, c["reported"]):.1f}' for k, v in c.most_common() if k.startswith('extra')))
+    if a.where:
+        print('found, by pitch (half octaves from the MIDI note given)')
+        for g, c in sorted(sums.items()): print(f'{g:30s}', '  '.join(f"{o}: {100 * c[f'hit {o}'] / c[f'there {o}']:.0f} ({c[f'there {o}']})" for o in range(18, 120, 6) if c[f'there {o}']))
     json.dump(res, open(Path(a.work, 'real-' + a.tag + '.json'), 'w'))
