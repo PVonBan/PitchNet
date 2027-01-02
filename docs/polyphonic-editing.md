@@ -460,7 +460,8 @@ players and songs held back, and each instrument judged by trees that never hear
 
 Here a start counts within 50 ms. What helps is the notes around; the chord read under the note added nothing. Tried and dropped the same
 day: four hearings of the take (shifted, retuned) averaged, +0.4 in F1 for four times the work; `decodeKeep` 0.3 alone (it is used with
-the second look); 150 more minutes of training with more bands (strums +0.3, stacked fourths -1.1).
+the second look); 150 more minutes of training with more bands (strums +0.3, stacked fourths -1.1); taking the notes out of the
+recording and listening to the rest (215 more notes on 40 takes, 33 of them real).
 
 **Chord names, since 2027-01-01** (`PolyChords.cpp`; the numbers in `PolyChordModel.h` are made by `research/fit_chords.py`). Each pitch
 class has two weights in a beat: as struck there, and as ringing on from before. How likely each is for a root, a third, a fifth, a
