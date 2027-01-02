@@ -214,10 +214,10 @@ int main()
         }
         CHECK(!bassline::isBass(bassline::notesOf(one)) && !bassline::isBass(bassline::notesOf(drums)));
     }
-    // ... and the chord lane reads the take with it: A C E G over an A, then the same over a C, wherever the clip lies
+    // ... and the chord lane reads the take with it: G A C E over an A, then the same over a C, wherever the clip lies
     {
         Project open;
-        fill(open, {{57, 0, 2}, {60, 0, 2}, {64, 0, 2}, {67, 0, 2}, {55, 2, 4}, {59, 2, 4}, {62, 2, 4}, {67, 2, 4}}, 4);
+        fill(open, {{55, 0, 2}, {57, 0, 2}, {60, 0, 2}, {64, 0, 2}, {55, 2, 4}, {59, 2, 4}, {62, 2, 4}, {67, 2, 4}}, 4);
         PianoRollComponent lane;
         lane.setSize(1200, 800);
         lane.setProject(&open);
@@ -231,7 +231,7 @@ int main()
         for (int root : {33, 36, 33})
         {
             lane.setBassLine(line(root));
-            const auto chords = lane.getChords();
+            const auto chords = lane.getChords().shown;
             CHECK(chords.size() == 2 && chords[0].chord.root == root % 12 && chords[1].chord.root == 7);
         }
         lane.setProject(nullptr);

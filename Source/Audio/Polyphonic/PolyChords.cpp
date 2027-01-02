@@ -349,11 +349,8 @@ const std::vector<Template>& templates()
     return table;
 }
 
-/**
- * How well each chord (template * 12 + root) explains a stretch: its log chances against any notes at all. With a bass track (`trust`, 0 to 1)
- * the take's own lowest note says less: a guitar's, which need not be the root when somebody else plays it.
- */
-void scoreChords(const Stretch& stretch, bool whole, double trust, double* out)
+/** How well each chord (template * 12 + root) explains a stretch: its log chances against any notes at all. */
+void scoreChords(const Stretch& stretch, bool whole, double* out)
 {
     using namespace chordModel;
     std::array<std::array<double, 12>, 6> level;
@@ -363,7 +360,7 @@ void scoreChords(const Stretch& stretch, bool whole, double trust, double* out)
             const auto s = static_cast<size_t>(stretch.struck[pc]), h = static_cast<size_t>(stretch.held[pc]);
             level[role][pc] = whole ? kWholeLevel[role][s][h] : kBeatLevel[role][s][h];
         }
-    const double bassWeight = (whole ? kBass2 : kBass1) * (1.0 - bassModel::kOwnLess * trust);
+    const double bassWeight = whole ? kBass2 : kBass1;
     for (const auto& t : templates())
         for (int root = 0; root < 12; ++root)
         {
@@ -485,7 +482,7 @@ Chord nameStretch(const Stretch& stretch, const BassUnder& under, double* margin
     if (stretch.bass < 0)
         return chord;
     std::vector<double> score(templates().size() * 12);
-    scoreChords(stretch, true, under.trust, score.data());
+    scoreChords(stretch, true, score.data());
     addBass(under.first, bassModel::kFirst, under.trust * bassModel::kWhole, score.data());
     addBass(under.later, bassModel::kLater, under.trust * bassModel::kWhole * std::min(under.beats, bassModel::kMost), score.data());
     const auto best = static_cast<size_t>(std::max_element(score.begin(), score.end()) - score.begin());
@@ -701,7 +698,7 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const C
         }
         else
         {
-            scoreChords(stretch, false, trust, emission.data());
+            scoreChords(stretch, false, emission.data());
             emission[none] = -2.0 * chordModel::kCost;
             if (stretch.present <= 1)
             {

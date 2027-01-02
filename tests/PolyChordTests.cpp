@@ -711,8 +711,8 @@ int main()
             n.midi = static_cast<float>(midi);
             return n;
         };
-        // rootless voicings, two seconds each: E G B D is Em7 by itself, over a C it is a Cmaj9; A C E G is Am7 or C6
-        const std::vector<std::vector<int>> bars = { { 57, 60, 64, 67 }, { 57, 60, 65, 69 }, { 57, 60, 64, 67 }, { 55, 59, 62, 67 } };
+        // two seconds each; G A C E is Am7 or C6, as the bass has it
+        const std::vector<std::vector<int>> bars = { { 55, 57, 60, 64 }, { 57, 60, 65, 69 }, { 55, 57, 60, 64 }, { 55, 59, 62, 67 } };
         const int roots[2][4] = { { 48, 41, 45, 43 }, { 45, 41, 48, 43 } };
         polyphonic::ChordOptions grid;
         grid.beatSeconds = 0.5;
