@@ -19,7 +19,8 @@
  * chord was measured on real guitar playing and on random chords
  * (PolyChordModel.h, tools/polyphonic/research/fit_chords.py), and so was the
  * bass. A Viterbi pass with a cost per chord change finds the stretches (cf.
- * Bello & Pickens 2005; on symbolic notes, Pardo & Birmingham 2002); each
+ * Bello & Pickens 2005; on symbolic notes, Pardo & Birmingham 2002), a place the
+ * take plays again read with its other times (on a beat grid); each
  * stretch is then read again as a whole, where a note struck in it counts as
  * struck however long ago. A stretch whose bass is another chord tone is an
  * inversion (C/E). Note names are spelled with flats in flat keys (the key from

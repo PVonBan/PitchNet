@@ -661,6 +661,46 @@ int main()
         std::printf("extended and altered chords: %d named from their notes\n", static_cast<int>(cases.size()));
     }
 
+    // ---- a section played twice: what the second time leaves out is heard from the first, and what it changes stays changed ----
+    {
+        struct Bar { std::vector<int> midi; const char* name; };
+        const std::vector<Bar> first = { { { 45, 57, 60, 64 }, "Am" }, { { 41, 57, 60, 65 }, "F" }, { { 48, 55, 60, 64 }, "C" }, { { 43, 55, 59, 62 }, "G" } };
+        auto second = first;
+        second[3] = { { 40, 56, 59, 64 }, "E" };       // the turn: another chord the second time
+        std::vector<polyphonic::ChordNote> ns;
+        std::vector<std::string> names;
+        int at = 0;
+        for (const std::vector<Bar>* part : { &first, static_cast<const std::vector<Bar>*>(&second) })
+            for (const auto& bar : *part)
+            {
+                for (int beat = 0; beat < 4; ++beat)
+                    for (size_t i = 0; i < bar.midi.size(); ++i)
+                    {
+                        // the second F: in its second half the bass is missed and a passing E comes for the F, which by itself is an Am
+                        const bool thin = part == &second && at == 5 && beat >= 2;
+                        if (thin && i == 0)
+                            continue;
+                        polyphonic::ChordNote n;
+                        n.startSeconds = (at * 4 + beat) * 0.5;
+                        n.endSeconds = n.startSeconds + 0.45;
+                        n.midi = static_cast<float>(thin && i == 3 ? 64 : bar.midi[i]);
+                        ns.push_back(n);
+                    }
+                names.push_back(bar.name);
+                ++at;
+            }
+        polyphonic::ChordOptions grid;
+        grid.beatSeconds = 0.5;
+        const auto spans = polyphonic::detectChords(ns, grid);
+        for (const auto& span : spans)
+            std::printf("  %s %.1f-%.1f", span.name.c_str(), span.startSeconds, span.endSeconds);
+        std::printf("\n");
+        CHECK(spans.size() == names.size());
+        for (size_t i = 0; i < names.size(); ++i)
+            CHECK((spans[i].name == names[i] || (i == 5 && spans[i].name == "Fmaj7")) && std::fabs(spans[i].startSeconds - 2.0 * static_cast<double>(i)) < 0.05);
+        std::printf("a section twice: a changed last chord stays, a chord half missed the second time is heard from the first\n");
+    }
+
     std::printf("PolyChordTests passed\n");
     return 0;
 }

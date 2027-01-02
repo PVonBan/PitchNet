@@ -24,6 +24,7 @@ constexpr double kRecentSeconds = 1.5;   // ... over this time: what is struck n
 constexpr double kOwnChordLead = 0.1;    // a note struck this soon before a beat or a chord belongs to it
 constexpr float kMelodyMidi = 72.0f;     // from C5 up, notes weigh less (a melody's passing notes are not the harmony) ...
 constexpr double kMelodyLess = 3.0;      // ... a third, and less the higher; but a long one is a chord's top note:
+constexpr double kRepeatAlike = 0.6;     // another place counts as a repeat from this likeness up
 constexpr double kMelodyShort = 0.5;     // from this length (seconds) up it weighs more again,
 constexpr double kMelodyLong = 1.5;      // and from this one like any other
 constexpr double kHeldBass = 0.3;        // a bass that only rings on weighs this much
@@ -405,6 +406,64 @@ Chord nameStretch(const Stretch& stretch, double* margin = nullptr, double* fit 
     return chord;
 }
 
+using Repeats = std::vector<std::vector<std::pair<int, double>>>;
+
+/**
+ * Where else the take plays what it plays at each slice (a verse's second time round): lags of whole bars, from two up, and how alike (0 to 1),
+ * the two most alike. Half a bar either side is compared. Only the search uses it: the two times share the harmony, not every note, so the
+ * chord's name is read from its own (pooled there too, full names got worse).
+ */
+Repeats repeats(const Slices& slices, int bar)
+{
+    const int T = static_cast<int>(slices.size());
+    Repeats out(slices.size());
+    if (bar <= 0)
+        return out;
+    std::vector<std::array<double, 12>> tone(slices.size());
+    for (size_t t = 0; t < slices.size(); ++t)
+    {
+        auto& v = tone[t];
+        v.fill(0.0);
+        for (const auto& n : slices[t])
+            v[static_cast<size_t>(n.pc)] += n.own >= static_cast<int>(t) ? n.struck : 0.5 * n.held;
+        double sum = 0.0;
+        for (auto& x : v)
+            sum += x;
+        for (auto& x : v)
+            x = sum > 0.0 ? std::sqrt(x / sum) : 0.0;         // (its dot product with another: 1 for the same)
+    }
+    const int reach = bar / 2;
+    for (int lag = 2 * bar; lag < T; lag += bar)
+    {
+        std::vector<double> sum(static_cast<size_t>(T - lag) + 1, 0.0);
+        for (int t = 0; t + lag < T; ++t)
+        {
+            double d = 0.0;
+            for (size_t i = 0; i < 12; ++i)
+                d += tone[static_cast<size_t>(t)][i] * tone[static_cast<size_t>(t + lag)][i];
+            sum[static_cast<size_t>(t) + 1] = sum[static_cast<size_t>(t)] + d;
+        }
+        for (int t = 0; t + lag < T; ++t)
+        {
+            const int a = std::max(0, t - reach), b = std::min(T - lag, t + reach + 1);
+            const double alike = (sum[static_cast<size_t>(b)] - sum[static_cast<size_t>(a)]) / (2 * reach + 1);
+            if (alike > kRepeatAlike)
+            {
+                const double w = (alike - kRepeatAlike) / (1.0 - kRepeatAlike);
+                out[static_cast<size_t>(t)].push_back({ lag, w });
+                out[static_cast<size_t>(t + lag)].push_back({ -lag, w });
+            }
+        }
+    }
+    for (auto& v : out)
+    {
+        std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+        if (v.size() > 2)
+            v.resize(2);
+    }
+    return out;
+}
+
 double totalOf(const std::vector<Share>& slice)
 {
     double sum = 0.0;
@@ -508,10 +567,11 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const C
         const long long beat = firstBeat + static_cast<long long>(t) * beatsPerSlice;
         return cost + options.changeCost * (beat % 2 != 0 ? chordModel::kOff : beat % 4 != 0 ? chordModel::kHalf : 0.0);
     };
-    std::vector<double> score(numStates, 0.0), emission(numStates);
+    std::vector<double> score(numStates, 0.0), all(T * numStates);
     std::vector<std::uint16_t> back(T * numStates, 0);
     for (size_t t = 0; t < T; ++t)
     {
+        std::vector<double> emission(numStates);
         const auto stretch = readStretch(slices, t, t + 1);
         if (stretch.bass < 0 || totalOf(slices[t]) <= silent)
         {
@@ -529,6 +589,24 @@ std::vector<ChordSpan> detectChords(const std::vector<ChordNote>& notes, const C
                 emission[none] = kNoneSingle * chordModel::kCost;
             }
         }
+        std::copy(emission.begin(), emission.end(), all.begin() + static_cast<std::ptrdiff_t>(t * numStates));
+    }
+    // A place played again is read with its other times: the mean of what they say.
+    const auto again = repeats(slices, grid && beatsPerSlice > 0 ? std::max(1, options.beatsPerBar / beatsPerSlice) : 0);
+    for (size_t t = 0; t < T; ++t)
+    {
+        const double* const own = all.data() + t * numStates;
+        std::vector<double> emission(own, own + numStates);
+        double with = 1.0;
+        for (const auto& [lag, weight] : again[t])
+        {
+            const double* const there = all.data() + static_cast<size_t>(static_cast<int>(t) + lag) * numStates;
+            for (size_t k = 0; k < numStates; ++k)
+                emission[k] += weight * there[k];
+            with += weight;
+        }
+        for (auto& e : emission)
+            e /= with;
         const auto top = static_cast<size_t>(std::max_element(score.begin(), score.end()) - score.begin());
         const double change = score[top] - (t > 0 ? changeCost(t) : 0.0);
         for (size_t k = 0; k < numStates; ++k)
